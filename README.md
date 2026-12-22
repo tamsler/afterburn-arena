@@ -28,6 +28,7 @@ Open the address it prints (usually http://localhost:5173). Use a desktop browse
 | Nose down / up in the air | W / S | Left stick |
 | Air roll | Q / E | LB / RB, or hold X |
 | Ball camera | L | Y |
+| Sound on or off | M | View |
 | Pause | Esc or P | Menu |
 
 If your car lands on its roof, press jump to flip it over.
@@ -54,10 +55,13 @@ Every push to `main` runs the tests, builds the game and publishes it to GitHub 
 | `src/input` | Keyboard and gamepad. |
 | `src/replay` | Recording and playing back goals. |
 | `src/render` | Three.js scene, effects and cameras. |
+| `src/audio` | All sound, made in code. Loudness is set in `LEVEL`, `CAR_LEVEL` and `CROWD_LEVEL`. |
 | `src/ui` | Menus and in-match display. |
 | `openspec` | Specs and change plans. |
 
 `src/sim` and `src/bots` do not use the browser or Three.js, so they can also run on a server. A test enforces this.
+
+To hear each sound on its own, run `pnpm dev` and open `/dev/`.
 
 Add `?debug` to the address of a built game to reach the running game as `window.game` in the console.
 

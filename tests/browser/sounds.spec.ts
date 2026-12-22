@@ -1,0 +1,90 @@
+import { expect, test } from '@playwright/test';
+import type { Lab } from '../../dev/sounds';
+
+declare global { interface Window { lab: Lab } }
+
+/** Every sound is rendered without speakers and measured. This finds broken sounds, not ugly ones. */
+test.beforeEach(async ({ page }) => {
+  await page.goto('http://localhost:4198/');
+  await page.waitForFunction(() => window.lab);
+});
+
+test('measures a known tone correctly', async ({ page }) => {
+  const m = await page.evaluate(() => window.lab.tone());
+  expect(m.valid).toBe(true);
+  expect(m.peak).toBeCloseTo(0.5, 1);
+  expect(m.seconds).toBeCloseTo(0.5, 1);
+  expect(m.pitch).toBeGreaterThan(210); // 440 Hz for half of the second measured
+  expect(m.pitch).toBeLessThan(230);
+});
+
+test('every short sound is audible, clean and ends', async ({ page }) => {
+  const all = await page.evaluate(async () => {
+    const list = await Promise.all(window.lab.names.map(async (n) => [n, await window.lab.shot(n)] as const));
+    return Object.fromEntries(list);
+  });
+  for (const [name, m] of Object.entries(all)) {
+    expect(m.valid, name).toBe(true);
+    expect(m.peak, name).toBeGreaterThan(0.03);
+    expect(m.peak, name).toBeLessThan(2);
+    expect(m.seconds, name).toBeGreaterThan(0.03);
+    expect(m.seconds, name).toBeLessThan(3);
+  }
+  // A large pad is fuller: longer, and with more in it.
+  expect(all.padLarge.rms).toBeGreaterThan(all.padSmall.rms * 1.5);
+  expect(all.padLarge.seconds).toBeGreaterThan(all.padSmall.seconds * 1.5);
+});
+
+test('harder hits and bounces are louder and deeper', async ({ page }) => {
+  for (const name of ['hit', 'bounce'] as const) {
+    const [soft, hard] = await page.evaluate((n) => Promise.all([window.lab.shot(n, 0.1, 1, 1), window.lab.shot(n, 1, 1, 1)]), name);
+    expect(hard.rms).toBeGreaterThan(soft.rms * 2.5);
+    expect(hard.peak).toBeGreaterThan(soft.peak * 2);
+    // Pitch counts cycles over a fixed second, so compare cycles per second of sound.
+    expect(hard.pitch / hard.seconds).toBeLessThan((soft.pitch / soft.seconds) * 0.75);
+  }
+});
+
+test('slow motion makes sounds lower and longer', async ({ page }) => {
+  const [normal, slow, engine, slowEngine] = await page.evaluate(() => Promise.all([
+    window.lab.shot('hit', 1, 1), window.lab.shot('hit', 1, 0.3), window.lab.car({ speed: 20 }), window.lab.car({ speed: 20 }, 0.3),
+  ]));
+  expect(slow.seconds).toBeGreaterThan(normal.seconds * 1.8);
+  expect(slow.pitch / slow.seconds).toBeLessThan((normal.pitch / normal.seconds) * 0.75);
+  expect(slowEngine.pitch).toBeLessThan(engine.pitch * 0.75);
+});
+
+test('cars sound like what they are doing', async ({ page }) => {
+  const c = await page.evaluate(async () => {
+    const { car } = window.lab;
+    const [idle, fast, coasting, boost, slide, air, wreck] = await Promise.all([
+      car({}), car({ speed: 22, throttle: 1 }), car({ speed: 14 }), car({ speed: 14, boosting: true }),
+      car({ speed: 14, sliding: true }), car({ speed: 14, supersonic: true }), car({ speed: 14, boosting: true, demolished: true }),
+    ]);
+    return { idle, fast, coasting, boost, slide, air, wreck };
+  });
+  for (const [name, m] of Object.entries(c)) expect(m.valid, name).toBe(true);
+  expect(c.idle.rms).toBeGreaterThan(0.002);
+  expect(c.fast.pitch).toBeGreaterThan(c.idle.pitch * 1.5);
+  expect(c.boost.rms).toBeGreaterThan(c.coasting.rms * 1.5);
+  expect(c.slide.rms).toBeGreaterThan(c.coasting.rms * 1.02);
+  expect(c.air.rms).toBeGreaterThan(c.coasting.rms * 1.02);
+  expect(c.wreck.rms).toBeLessThan(0.0005);
+});
+
+test('the crowd swells near a goal, roars for one and settles again', async ({ page }) => {
+  const [calm, danger, goal, after] = await page.evaluate(() => Promise.all([
+    window.lab.crowd(0), window.lab.crowd(1), window.lab.crowd(0, 1, 0.1), window.lab.crowd(0, 1, 12),
+  ]));
+  expect(calm.rms).toBeGreaterThan(0.004);
+  expect(danger.rms).toBeGreaterThan(calm.rms * 1.8);
+  expect(goal.rms).toBeGreaterThan(danger.rms * 1.3);
+  expect(after.rms).toBeLessThan(calm.rms * 1.2);
+});
+
+test('nothing clips when everything happens at once', async ({ page }) => {
+  const m = await page.evaluate(() => window.lab.everything());
+  expect(m.valid).toBe(true);
+  expect(m.peak).toBeLessThan(0.99);
+  expect(m.peak).toBeGreaterThan(0.3);
+});

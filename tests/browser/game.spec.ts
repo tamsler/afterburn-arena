@@ -1,33 +1,5 @@
-import { expect, test as base, type Page } from '@playwright/test';
-import type { Game } from '../../src/game';
-
-declare global { interface Window { game: Game } }
-
-/** Every test fails if the page logs an error. */
-const test = base.extend<{ errors: string[] }>({
-  errors: [async ({ page }, use) => {
-    const errors: string[] = [];
-    page.on('pageerror', (e) => errors.push(String(e.stack)));
-    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-    await use(errors);
-    expect(errors).toEqual([]);
-  }, { auto: true }],
-});
-
-const phase = (page: Page) => page.evaluate(() => window.game.match.phase);
-const until = (page: Page, name: string) => page.waitForFunction((n) => window.game.match.phase === n, name, { timeout: 15_000 });
-const start = async (page: Page) => {
-  await page.goto('/?debug');
-  await page.waitForFunction(() => window.game?.mode === 'menu');
-  await page.keyboard.press('Enter');
-  await page.waitForFunction(() => window.game.mode === 'match');
-};
-/** Skip the countdown and take the bots out, so that a test is not at their mercy. */
-const alone = (page: Page) => page.evaluate(() => {
-  const m = window.game.match;
-  m.timer = 0.01;
-  for (const c of m.cars.slice(m.config.teamSize)) { c.demolished = true; c.respawn = 999; }
-});
+import { expect } from '@playwright/test';
+import { alone, phase, start, test, until } from './helpers';
 
 test('plays from the menu through a goal, replay and result to a rematch', async ({ page }) => {
   await start(page);
@@ -134,6 +106,17 @@ test('pauses on Escape and on losing focus, and lets go of held keys', async ({ 
   await page.locator('button', { hasText: 'Resume' }).click();
   await page.waitForTimeout(100);
   expect(await page.evaluate(() => window.game.match.cars[0].throttle)).toBe(0);
+});
+
+test('can be paused before the first frame of a match', async ({ page }) => {
+  await page.goto('/?debug');
+  await page.waitForFunction(() => window.game?.mode === 'menu');
+  // Both keys arrive between two frames. The match has fewer cars than the menu's.
+  await page.evaluate(() => {
+    for (const code of ['Enter', 'Escape']) window.dispatchEvent(new KeyboardEvent('keydown', { code }));
+  });
+  await expect(page.locator('#menu h2')).toHaveText('Paused');
+  await page.waitForTimeout(200);
 });
 
 test('remembers settings after a reload', async ({ page }) => {

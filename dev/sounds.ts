@@ -1,0 +1,123 @@
+/** A page for listening to each sound, and the tools the browser tests use to measure them. */
+import { CarVoice } from '../src/audio/car';
+import { Crowd } from '../src/audio/crowd';
+import { CENTER, slowLength, slowPitch, type SoundName } from '../src/audio/mix';
+import { Chain, makeNoise } from '../src/audio/mixer';
+import { playSound, SOUND_NAMES } from '../src/audio/sounds';
+import type { CarFrame } from '../src/replay/frame';
+import { nextRandom } from '../src/sim/rng';
+
+const car = (c: Partial<CarFrame> & { speed?: number } = {}): CarFrame => ({
+  id: 0, team: 0, pos: { x: 0, y: 0, z: 0 }, rot: { x: 0, y: 0, z: 0, w: 1 }, spin: { x: 0, y: 0, z: 0 },
+  up: { x: 0, y: 1, z: 0 }, wheels: [0, 0, 0, 0], steer: 0, throttle: 0, boost: 100, grounded: true, boosting: false,
+  supersonic: false, sliding: false, dodging: false, demolished: false, ...c, vel: { x: 0, y: 0, z: c.speed ?? 0 },
+});
+
+export interface Measured { peak: number; rms: number; seconds: number; pitch: number; valid: boolean }
+
+const RATE = 44100;
+const seeded = () => { const s = { rng: 7 }; return () => nextRandom(s); };
+
+/** Render without speakers and measure the result from `from` seconds on. */
+async function measure(seconds: number, build: (ctx: OfflineAudioContext, noise: AudioBuffer, random: () => number) => void, from = 0): Promise<Measured> {
+  const ctx = new OfflineAudioContext(2, RATE * seconds, RATE);
+  const random = seeded();
+  build(ctx, makeNoise(ctx, random), random);
+  const out = await ctx.startRendering();
+  const [a, b] = [out.getChannelData(0), out.getChannelData(1)];
+  let peak = 0, sum = 0, last = 0, crossings = 0, valid = true, low = 0;
+  for (let i = Math.floor(from * RATE); i < a.length; i++) {
+    const x = (a[i] + b[i]) / 2;
+    if (!Number.isFinite(a[i] + b[i])) valid = false;
+    const m = Math.max(Math.abs(a[i]), Math.abs(b[i]));
+    peak = Math.max(peak, m);
+    sum += x * x;
+    if (m > 1e-4) last = i;
+    // Zero crossings per second give a rough pitch. A light low-pass keeps hiss from dominating it.
+    const next = low + (x - low) * 0.12;
+    if (low <= 0 && next > 0) crossings++;
+    low = next;
+  }
+  const n = a.length - Math.floor(from * RATE);
+  return { peak, rms: Math.sqrt(sum / n), seconds: last / RATE, pitch: (crossings * RATE) / n, valid };
+}
+
+const lab = {
+  names: SOUND_NAMES,
+  tone: () => measure(1, (ctx) => {
+    const o = ctx.createOscillator(); const g = ctx.createGain();
+    o.frequency.value = 440; g.gain.value = 0.5; o.connect(g).connect(ctx.destination); o.start(); o.stop(0.5);
+  }),
+  shot: (name: SoundName, strength = 1, rate = 1, seconds = 5) => measure(seconds, (ctx, noise, random) => {
+    playSound(name, { ctx, out: ctx.destination, noise, random, strength, pitch: slowPitch(rate), length: slowLength(rate) });
+  }),
+  car: (c: Parameters<typeof car>[0], rate = 1) => measure(1.5, (ctx, noise) => {
+    new CarVoice(ctx, ctx.destination, noise).update(car(c), CENTER, rate);
+  }, 0.75),
+  /** The crowd after `seconds` of the given danger, with an optional reaction at the start. */
+  crowd: (threat: number, reaction = 0, settle = 3) => measure(2, (ctx, noise) => {
+    const crowd = new Crowd(ctx, ctx.destination, noise);
+    crowd.react(reaction);
+    for (let t = 0; t < settle; t += 1 / 60) crowd.update(threat, 1 / 60);
+  }, 1),
+  /** The loudest moment the game can produce, through the real output chain at full volume. */
+  everything: () => measure(4, (ctx, noise, random) => {
+    const chain = new Chain(ctx);
+    chain.arenaGate.to(1, 0); chain.crowdGate.to(1, 0);
+    for (let i = 0; i < 4; i++) {
+      new CarVoice(ctx, chain.arena, noise, i).update(car({ speed: 23, boosting: true, supersonic: true, sliding: true }), CENTER, 1);
+    }
+    const crowd = new Crowd(ctx, chain.crowd, noise);
+    crowd.react(1); crowd.update(1, 1);
+    for (const name of ['explosion', 'horn', 'demo', 'hit', 'bump', 'supersonic'] as const) {
+      playSound(name, { ctx, out: chain.arena, noise, random, strength: 1, pitch: 1, length: 1 });
+    }
+  }),
+};
+export type Lab = typeof lab;
+Object.assign(window, { lab });
+
+// --- The page itself ---
+const $ = (id: string) => document.getElementById(id)!;
+const value = (id: string) => Number(($(id) as HTMLInputElement).value);
+let live: { ctx: AudioContext; chain: Chain; noise: AudioBuffer; voice: CarVoice; crowd: Crowd } | null = null;
+const state = { engine: false, boosting: false, sliding: false, supersonic: false, crowd: false };
+
+function start() {
+  if (!live) {
+    const ctx = new AudioContext();
+    const chain = new Chain(ctx);
+    chain.arenaGate.to(1); chain.crowdGate.to(1);
+    chain.volume.to(0.57); chain.crowdVolume.to(0.44);
+    const noise = makeNoise(ctx, Math.random);
+    live = { ctx, chain, noise, voice: new CarVoice(ctx, chain.arena, noise), crowd: new Crowd(ctx, chain.crowd, noise) };
+    chain.crowdGate.to(0);
+    setInterval(() => {
+      const { voice, crowd } = live!;
+      if (state.engine || state.boosting || state.sliding || state.supersonic) {
+        voice.update(car({ ...state, speed: value('speed'), throttle: 1 }), CENTER, value('rate'));
+      } else voice.silence();
+      chain.crowdGate.to(state.crowd ? 1 : 0);
+      crowd.update(value('threat'), 1 / 60);
+    }, 1000 / 60);
+  }
+  void live.ctx.resume();
+  return live;
+}
+const button = (to: string, label: string, go: (b: HTMLButtonElement) => void) => {
+  const b = document.createElement('button');
+  b.textContent = label;
+  b.onclick = () => { start(); go(b); };
+  $(to).append(b);
+};
+for (const name of SOUND_NAMES) {
+  button('shots', name, () => {
+    const { ctx, chain, noise } = live!;
+    playSound(name, { ctx, out: chain.arena, noise, random: Math.random, strength: value('strength'), pitch: slowPitch(value('rate')), length: slowLength(value('rate')) });
+  });
+}
+for (const [to, key] of [['car', 'engine'], ['car', 'boosting'], ['car', 'sliding'], ['car', 'supersonic'], ['crowd', 'crowd']] as const) {
+  button(to, key, (b) => { state[key] = !state[key]; b.classList.toggle('on', state[key]); });
+}
+button('crowd', 'goal cheer', () => live!.crowd.react(1));
+button('crowd', 'save', () => live!.crowd.react(0.65));

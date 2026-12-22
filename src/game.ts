@@ -1,3 +1,5 @@
+import { clockTicks } from './audio/mix';
+import { Sound, type Scene } from './audio/sound';
 import { Bots } from './bots/bots';
 import { Input, type MenuKey } from './input/input';
 import { FixedLoop } from './loop';
@@ -15,6 +17,8 @@ import { Hud } from './ui/hud';
 import { Menu } from './ui/menu';
 
 const PLAYER = 0;
+/** Stands in for the camera before the first frame of a match, when only sounds without a place can play. */
+const NOWHERE: CameraPose = { pos: { x: 0, y: 5, z: 0 }, look: { x: 0, y: 5, z: 1 }, up: { x: 0, y: 1, z: 0 }, fov: 90 };
 const BOT_NAMES = ['Rivet', 'Comet', 'Sprocket', 'Nova', 'Dynamo', 'Gasket', 'Pixel', 'Torque', 'Ember', 'Zigzag', 'Mango', 'Static'];
 
 export class Game {
@@ -36,24 +40,31 @@ export class Game {
   private readonly recorder = new Recorder();
   private readonly chase = new ChaseCamera();
   private readonly orbit = new OrbitCamera();
+  /** The clock at the last frame, for the ticks of the last ten seconds. */
+  private clock = 0;
   readonly input: Input;
+  readonly sound: Sound;
   readonly world: World;
   private readonly hud: Hud;
   private readonly menu: Menu;
 
   constructor(canvas: HTMLCanvasElement, hud: HTMLElement, menu: HTMLElement, readonly settings: Settings) {
     this.world = new World(canvas, settings.quality);
+    this.sound = new Sound(settings);
     this.hud = new Hud(hud);
     this.menu = new Menu(menu, settings, {
       play: () => this.start(),
       resume: () => this.resume(),
       restart: () => this.start(),
       quit: () => this.toMenu(),
-      change: (s) => { saveSettings(s); this.world.setQuality(s.quality); },
+      change: (s, key) => { saveSettings(s); this.world.setQuality(s.quality); this.sound.changed(key); },
+      sound: (name) => this.sound.menu(name),
     });
     this.input = new Input({
       camera: () => { if (this.mode === 'match') this.chase.ballCam = !this.chase.ballCam; },
       pause: () => this.pause(),
+      mute: () => this.toggleMute(),
+      padPress: () => this.sound.unlock(),
       menu: (key: MenuKey) => this.menu.key(key),
       device: (d) => { this.hud.setDevice(d); this.menu.setDevice(d); },
       blur: () => this.pause(),
@@ -81,6 +92,7 @@ export class Game {
     this.menu.close();
     this.hud.start(this.match, this.names, PLAYER);
     this.hud.show(true);
+    this.remindSound();
     this.chase.ballCam = true;
     this.input.clear();
   }
@@ -97,6 +109,10 @@ export class Game {
     this.playback = null;
     this.slow = 0;
     this.time = 0;
+    // A pause before the first frame must not bring back a frame of the last match, with its other cars.
+    this.lastFrame = this.lastPose = null;
+    this.clock = match.clock;
+    this.sound.cut();
     this.recorder.clear();
     this.loop.reset();
     this.world.setCars(match.cars.map((c) => c.team));
@@ -116,6 +132,36 @@ export class Game {
     this.input.clear();
   }
 
+  private toggleMute(): void {
+    this.settings.muted = !this.settings.muted;
+    saveSettings(this.settings);
+    this.sound.changed('muted');
+    if (this.mode === 'match') this.hud.note(this.settings.muted ? 'Sound off' : 'Sound on', null);
+  }
+
+  /** The browser is holding sound back, and a gamepad alone may not release it. */
+  private get soundWaits(): boolean {
+    return this.sound.blocked && this.input.padConnected && !this.settings.muted;
+  }
+
+  /** Starting a match from a gamepad closes the menu before its note can be read, so say it again. */
+  private remindSound(): void {
+    // Give the browser a moment, because sound that was just allowed takes a little time to start.
+    setTimeout(() => {
+      if (this.mode === 'match' && this.soundWaits) this.hud.note('Press a key or click to turn on sound', null);
+    }, 600);
+  }
+
+  /** What the sound needs to know about the moment on screen. */
+  private scene(frame: Frame, pose: CameraPose, rate: number, dt: number): Scene {
+    const { phase } = this.match;
+    return {
+      frame, ear: pose, rate, dt, player: PLAYER,
+      show: this.playback ? 'replay' : this.mode === 'menu' ? 'menu' : 'live',
+      still: !this.playback && (phase === 'overtime' || phase === 'over'),
+    };
+  }
+
   /** Begin drawing frames. */
   run(): void {
     const frame = (now: number) => {
@@ -129,7 +175,9 @@ export class Game {
 
   private update(elapsed: number): void {
     this.input.poll(elapsed);
+    this.menu.setSoundNote(this.settings.muted ? 'muted' : this.soundWaits ? 'blocked' : '');
     if (this.paused) {
+      this.sound.pause();
       // Keep drawing the frozen moment, so that settings changes are visible at once.
       const { frame, pose } = this.view(1, 0);
       this.world.render(frame, 0, pose);
@@ -139,7 +187,8 @@ export class Game {
 
     // A moment of slow motion when a goal goes in.
     this.slow = Math.max(0, this.slow - elapsed);
-    const dt = elapsed * (1 - 0.72 * smoothstep(0, 0.5, this.slow));
+    const rate = 1 - 0.72 * smoothstep(0, 0.5, this.slow);
+    const dt = elapsed * rate;
     const events: SimEvent[] = [];
     const blend = this.loop.advance(dt, () => {
       this.bots.update(this.match, this.inputs);
@@ -151,10 +200,14 @@ export class Game {
       if (this.mode === 'match') this.recorder.record(this.time, ev, () => this.next);
       events.push(...ev);
     });
-    for (const e of events) this.react(e);
+    for (const e of events) this.react(e, rate);
     if (this.playback) { this.showReplay(0); return; }
 
     const { frame, pose } = this.view(blend, dt);
+    this.sound.update(this.scene(frame, pose, rate, elapsed));
+    const { clock, phase, overtime } = this.match;
+    if (this.mode === 'match' && phase === 'play' && !overtime && clockTicks(this.clock, clock)) this.sound.tick();
+    this.clock = clock;
     const me = frame.cars[PLAYER];
     const inMatch = this.mode === 'match';
     const speed = inMatch ? smoothstep(17, 23, Math.hypot(me.vel.x, me.vel.y, me.vel.z)) : 0;
@@ -179,11 +232,12 @@ export class Game {
   }
 
   /** Show what just happened: effects, camera and messages. */
-  private react(e: SimEvent): void {
+  private react(e: SimEvent, rate = 1): void {
     const { hud, match: m, names } = this;
     const { shake } = this.world.event(e, this.next);
     if (e.type === 'kickoff') { this.world.clearEffects(); this.chase.snap(); this.prev = this.next; }
     if (this.mode === 'menu') return;
+    this.sound.event(e, this.scene(this.next, this.lastPose ?? NOWHERE, rate, 0));
 
     const me = this.next.cars[PLAYER].pos;
     const near = (p: { x: number; y: number; z: number }, reach: number) =>
@@ -231,8 +285,14 @@ export class Game {
 
   private showReplay(elapsed: number): void {
     const { frame, events, step } = this.playback!.advance(elapsed);
-    for (const e of events) if (e.type !== 'kickoff') this.world.event(e, frame);
     const pose = this.replayCamera!.update(frame, elapsed);
+    const scene = this.scene(frame, pose, this.playback!.speed, elapsed);
+    for (const e of events) {
+      if (e.type === 'kickoff') continue;
+      this.world.event(e, frame);
+      this.sound.event(e, scene);
+    }
+    this.sound.update(scene);
     this.lastFrame = frame;
     this.lastPose = pose;
     this.world.render(frame, step, pose);
@@ -241,6 +301,7 @@ export class Game {
 
   private finishReplay(): void {
     this.playback = null;
+    this.sound.cut();
     this.hud.replay(null);
     this.recorder.clear();
     this.input.clear();

@@ -154,9 +154,9 @@ export class Hud {
   }
 
   /** A short line in the event feed. */
-  note(text: string, team: 0 | 1): void {
+  note(text: string, team: 0 | 1 | null): void {
     const line = document.createElement('div');
-    line.className = team === 0 ? 'blue' : 'orange';
+    line.className = team === null ? 'plain' : team === 0 ? 'blue' : 'orange';
     line.textContent = text;
     this.el.feed.append(line);
     while (this.el.feed.children.length > 4) this.el.feed.firstElementChild!.remove();

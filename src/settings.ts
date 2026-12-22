@@ -9,6 +9,10 @@ export interface Settings {
   distance: number;
   /** Match length in minutes. */
   minutes: number;
+  /** Volumes in percent. */
+  volume: number;
+  crowd: number;
+  muted: boolean;
   mode: 1 | 2;
   difficulty: 'rookie' | 'pro' | 'ace';
 }
@@ -19,12 +23,16 @@ export const CHOICES = {
   fov: [80, 85, 90, 95, 100, 105, 110],
   distance: [2.4, 2.8, 3.2, 3.6, 4, 4.4],
   minutes: [1, 3, 5, 10],
+  volume: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100],
+  crowd: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100],
+  muted: [false, true],
   mode: [1, 2],
   difficulty: ['rookie', 'pro', 'ace'],
 } as const;
 
 export const DEFAULTS: Settings = {
-  quality: 'high', shake: true, fov: 100, distance: 3.2, minutes: 5, mode: 1, difficulty: 'rookie',
+  quality: 'high', shake: true, fov: 100, distance: 3.2, minutes: 5, volume: 70, crowd: 60, muted: false,
+  mode: 1, difficulty: 'rookie',
 };
 
 const KEY = 'afterburn-arena:settings';

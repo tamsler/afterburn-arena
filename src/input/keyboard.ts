@@ -12,6 +12,7 @@ export const KEYS = {
   boost: ['KeyJ'],
   slide: ['KeyK'],
   camera: ['KeyL'],
+  mute: ['KeyM'],
   pause: ['Escape', 'KeyP'],
 } as const;
 

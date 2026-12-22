@@ -9,6 +9,9 @@ export type MenuKey = 'up' | 'down' | 'left' | 'right' | 'confirm' | 'back';
 export interface InputHandlers {
   camera(): void;
   pause(): void;
+  mute(): void;
+  /** A gamepad button was pressed, which some browsers accept as permission to play sound. */
+  padPress(): void;
   /** Return true if a menu used the key. */
   menu(key: MenuKey): boolean;
   device(device: Device): void;
@@ -29,6 +32,8 @@ const MENU_PAD: Partial<Record<PadAction, MenuKey>> = {
 /** Collects keyboard and gamepad state. The device used last is the one that drives. */
 export class Input {
   device: Device = 'keyboard';
+  /** The browser reports a gamepad. */
+  padConnected = false;
   private readonly keyboard = new Keyboard();
   private readonly pad = new GamepadReader();
   private readonly jump = new PressLatch();
@@ -84,17 +89,21 @@ export class Input {
     if (action === 'jump') { this.jump.press(); this.on.skip(); }
     if (action === 'camera') this.on.camera();
     if (action === 'pause') this.on.pause();
+    if (action === 'mute') this.on.mute();
   }
 
   /** Read the devices. Call once per frame, before stepping the simulation. */
   poll(dt: number): void {
     const pads = navigator.getGamepads?.() ?? [];
     const pad = pads.find((p) => p && p.connected && p.mapping === 'standard') ?? pads.find((p) => p?.connected);
+    this.padConnected = !!pad;
     if (pad) {
       const fresh = this.pad.pressed(pad);
       if (this.pad.active(pad)) this.use('gamepad');
+      if (fresh.length) this.on.padPress();
       for (const action of fresh) {
         if (action === 'pause') { this.on.pause(); continue; }
+        if (action === 'mute') { this.on.mute(); continue; }
         const key = MENU_PAD[action];
         if (key && this.on.menu(key)) continue;
         if (action === 'jump') { this.jump.press(); this.on.skip(); }

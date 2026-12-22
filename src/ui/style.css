@@ -49,6 +49,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #02030a; }
 
 /* Messages */
 .feed { position: absolute; right: 26px; top: 22px; display: grid; gap: 6px; justify-items: end; }
+.feed .plain { --team: var(--ink); }
 .feed div { padding: 5px 14px; font-size: 18px; font-weight: 600; background: rgba(5, 8, 18, 0.82); border-right: 4px solid var(--team); animation: slide 0.25s ease-out; }
 @keyframes slide { from { transform: translateX(40px); opacity: 0; } }
 .call { position: absolute; left: 0; right: 0; top: 21%; text-align: center; opacity: 0; transition: opacity 0.3s; }
@@ -98,6 +99,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #02030a; }
 .hint { margin: 20px 2px 0; font-size: 15px; color: var(--dim); }
 .hint .gp, [data-device="gamepad"] .hint .kb { display: none; }
 [data-device="gamepad"] .hint .gp { display: inline; }
+.hint.sound { margin-top: 8px; color: var(--ink); }
+.hint.sound .off, .hint.sound .wait { display: none; }
+[data-sound="muted"] .hint .off, [data-sound="blocked"] .hint .wait { display: inline; }
 #menu table { width: 100%; margin: 0 0 22px; border-collapse: collapse; font-size: 17px; background: var(--panel); }
 #menu th, #menu td { padding: 9px 16px; text-align: left; font-weight: 500; border-bottom: 1px solid rgba(140, 170, 230, 0.13); }
 #menu thead th { color: var(--dim); font-size: 15px; }

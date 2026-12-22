@@ -3,7 +3,7 @@ import type { ControlInput } from '../sim/types';
 /** Button numbers of the standard gamepad mapping. */
 export const PAD = {
   jump: 0, boost: 1, slide: 2, camera: 3, rollLeft: 4, rollRight: 5, brake: 6, throttle: 7,
-  pause: 9, up: 12, down: 13, left: 14, right: 15,
+  mute: 8, pause: 9, up: 12, down: 13, left: 14, right: 15,
 } as const;
 
 export type PadAction = keyof typeof PAD;

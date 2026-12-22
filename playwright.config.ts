@@ -8,13 +8,32 @@ export default defineConfig({
   workers: 4,
   use: {
     baseURL: 'http://localhost:4199',
-    channel: 'chrome',
     viewport: { width: 1280, height: 720 },
-    launchOptions: { args: ['--enable-gpu', '--ignore-gpu-blocklist', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : [])] },
   },
-  webServer: {
-    command: 'pnpm build && pnpm preview --port 4199 --strictPort',
-    url: 'http://localhost:4199',
-    timeout: 60_000,
-  },
+  // `BROWSERS=all` also measures the sounds in Firefox and WebKit, once Playwright has installed them.
+  projects: [
+    {
+      name: 'chrome',
+      use: {
+        channel: 'chrome',
+        launchOptions: { args: ['--enable-gpu', '--ignore-gpu-blocklist', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : [])] },
+      },
+    },
+    ...(process.env.BROWSERS === 'all' ? (['firefox', 'webkit'] as const).map((browserName) => ({
+      name: browserName, testMatch: 'sounds.spec.ts', use: { browserName },
+    })) : []),
+  ],
+  webServer: [
+    {
+      command: 'pnpm build && pnpm preview --port 4199 --strictPort',
+      url: 'http://localhost:4199',
+      timeout: 60_000,
+    },
+    // The page for measuring sounds is not part of the game, so it is built apart from it.
+    {
+      command: 'pnpm vite build dev --outDir ../node_modules/.cache/sounds --emptyOutDir && pnpm vite preview dev --outDir ../node_modules/.cache/sounds --port 4198 --strictPort',
+      url: 'http://localhost:4198',
+      timeout: 60_000,
+    },
+  ],
 });
