@@ -1,0 +1,208 @@
+import { expect, test as base, type Page } from '@playwright/test';
+import type { Game } from '../../src/game';
+
+declare global { interface Window { game: Game } }
+
+/** Every test fails if the page logs an error. */
+const test = base.extend<{ errors: string[] }>({
+  errors: [async ({ page }, use) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(String(e.stack)));
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    await use(errors);
+    expect(errors).toEqual([]);
+  }, { auto: true }],
+});
+
+const phase = (page: Page) => page.evaluate(() => window.game.match.phase);
+const until = (page: Page, name: string) => page.waitForFunction((n) => window.game.match.phase === n, name, { timeout: 15_000 });
+const start = async (page: Page) => {
+  await page.goto('/?debug');
+  await page.waitForFunction(() => window.game?.mode === 'menu');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => window.game.mode === 'match');
+};
+/** Skip the countdown and take the bots out, so that a test is not at their mercy. */
+const alone = (page: Page) => page.evaluate(() => {
+  const m = window.game.match;
+  m.timer = 0.01;
+  for (const c of m.cars.slice(m.config.teamSize)) { c.demolished = true; c.respawn = 999; }
+});
+
+test('plays from the menu through a goal, replay and result to a rematch', async ({ page }) => {
+  await start(page);
+  await expect(page.locator('.score')).toBeVisible();
+  expect(await phase(page)).toBe('countdown');
+  await expect(page.locator('.count')).toHaveText(/[123]/);
+  await alone(page);
+  await until(page, 'play');
+
+  // Drive into the ball with real keys and score.
+  await page.evaluate(() => {
+    const m = window.game.match;
+    const c = m.cars[0];
+    Object.assign(c.pos, { x: 0, y: 0.29, z: 30 });
+    c.rot = { x: 0, y: 0, z: 0, w: 1 };
+    Object.assign(m.ball.pos, { x: 0, y: 0.93, z: 38 });
+  });
+  await page.keyboard.down('KeyW');
+  await page.keyboard.down('KeyJ');
+  await until(page, 'goal');
+  await page.keyboard.up('KeyJ');
+  await page.keyboard.up('KeyW');
+  await expect(page.locator('.call')).toContainText('You scored');
+  await expect(page.locator('[data-id=blue]')).toHaveText('1');
+
+  await page.waitForFunction(() => window.game.playback !== null);
+  await expect(page.locator('.replay')).toBeVisible();
+  await expect(page.locator('.replay')).toContainText('Your goal');
+  const clock = await page.locator('.clock').textContent();
+  await page.waitForTimeout(700);
+  await page.keyboard.press('Space');
+  await until(page, 'countdown');
+  await expect(page.locator('.replay')).toBeHidden();
+  expect(await page.locator('.clock').textContent()).toBe(clock);
+
+  await alone(page);
+  await until(page, 'play');
+  await page.evaluate(() => { window.game.match.clock = 0.05; });
+  await until(page, 'over');
+  await expect(page.locator('#menu h2')).toHaveText('Victory');
+  await expect(page.locator('tr.me')).toContainText('You');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => window.game.match.phase === 'countdown' && window.game.match.score[0] === 0);
+  await expect(page.locator('[data-id=blue]')).toHaveText('0');
+});
+
+test('lets a replay run to its end on its own', async ({ page }) => {
+  await start(page);
+  await alone(page);
+  await until(page, 'play');
+  await page.evaluate(() => {
+    const m = window.game.match;
+    Object.assign(m.ball.pos, { x: 0, y: 1, z: 48 });
+    m.ball.vel = { x: 0, y: 0, z: 20 };
+    m.lastTouch = [0, null];
+  });
+  await until(page, 'replay');
+  await until(page, 'countdown');
+  expect(await page.evaluate(() => window.game.match.score)).toEqual([1, 0]);
+});
+
+test('starts 2v2 with a teammate and two opponents', async ({ page }) => {
+  await page.goto('/?debug');
+  await page.waitForFunction(() => window.game?.mode === 'menu');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('[data-key=mode] output')).toHaveText('2v2');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => window.game.mode === 'match');
+  expect(await page.evaluate(() => window.game.match.cars.map((c) => c.team))).toEqual([0, 0, 1, 1]);
+  await expect(page.locator('.tag')).toHaveCount(3);
+});
+
+test('jumps once for a quick tap, and toggles the camera', async ({ page }) => {
+  await start(page);
+  await alone(page);
+  await until(page, 'play');
+  await page.keyboard.press('Space');
+  await page.waitForFunction(() => window.game.match.cars[0].hasJumped);
+  expect(await page.evaluate(() => window.game.match.cars[0].hasSecond)).toBe(true);
+  await expect(page.locator('.cam')).toContainText('Ball cam');
+  await page.keyboard.press('KeyL');
+  await expect(page.locator('.cam')).toContainText('Car cam');
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+});
+
+test('pauses on Escape and on losing focus, and lets go of held keys', async ({ page }) => {
+  await start(page);
+  await alone(page);
+  await until(page, 'play');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#menu h2')).toHaveText('Paused');
+  const frozen = await page.evaluate(() => window.game.match.tick);
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => window.game.match.tick)).toBe(frozen);
+  await page.keyboard.press('Enter');
+  await page.waitForFunction((t) => window.game.match.tick > t, frozen);
+
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(200);
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await expect(page.locator('#menu h2')).toHaveText('Paused');
+  await page.locator('button', { hasText: 'Resume' }).click();
+  await page.waitForTimeout(100);
+  expect(await page.evaluate(() => window.game.match.cars[0].throttle)).toBe(0);
+});
+
+test('remembers settings after a reload', async ({ page }) => {
+  await page.goto('/?debug');
+  await page.locator('button', { hasText: 'Settings' }).click();
+  await page.locator('[data-key=quality] [data-step="-1"]').click();
+  await page.locator('[data-key=shake] [data-step="1"]').click();
+  await expect(page.locator('[data-key=quality] output')).toHaveText('Medium');
+  await page.reload();
+  await page.locator('button', { hasText: 'Settings' }).click();
+  await expect(page.locator('[data-key=quality] output')).toHaveText('Medium');
+  await expect(page.locator('[data-key=shake] output')).toHaveText('Off');
+});
+
+test('runs with storage blocked', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('blocked', 'SecurityError'); } });
+  });
+  await start(page);
+  expect(await page.evaluate(() => window.game.settings.minutes)).toBe(5);
+});
+
+test('explains when WebGL 2 is missing', async ({ page }) => {
+  await page.addInitScript(() => { HTMLCanvasElement.prototype.getContext = () => null; });
+  await page.goto('/');
+  await expect(page.locator('#error')).toBeVisible();
+  await expect(page.locator('#error')).toContainText('WebGL 2');
+});
+
+test('plays with a gamepad, from the menu to driving', async ({ page }) => {
+  await page.addInitScript(() => {
+    const pad = {
+      connected: true, mapping: 'standard', id: 'Test pad', index: 0, axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0, touched: false })),
+    };
+    Object.assign(window, { pad, setPad: (i: number, v: number) => { pad.buttons[i] = { pressed: v > 0, value: v, touched: v > 0 }; } });
+    navigator.getGamepads = () => [pad as unknown as Gamepad, null, null, null];
+  });
+  const button = (i: number, v: number) => page.evaluate(([n, x]) => (window as unknown as { setPad(n: number, x: number): void }).setPad(n, x), [i, v]);
+  await page.goto('/?debug');
+  await page.waitForFunction(() => window.game?.mode === 'menu');
+  await button(0, 1);
+  await page.waitForFunction(() => window.game.mode === 'match');
+  await button(0, 0);
+  await alone(page);
+  await until(page, 'play');
+  await expect(page.locator('.cam')).toContainText('Y  Ball cam');
+  await button(7, 1);
+  await page.waitForFunction(() => Math.hypot(window.game.match.cars[0].vel.x, window.game.match.cars[0].vel.z) > 5);
+  await button(9, 1);
+  await expect(page.locator('#menu h2')).toHaveText('Paused');
+});
+
+// A change in the number of lights makes Three.js rebuild every lit material, which freezes the game.
+test('hides a demolished car without changing the number of lights', async ({ page }) => {
+  await start(page);
+  const lights = () => page.evaluate(() => {
+    let n = 0;
+    window.game.world.scene.traverseVisible((o) => { if ('isLight' in o) n++; });
+    return n;
+  });
+  const wrecked = () => page.evaluate(() => {
+    let meshes = 0;
+    window.game.world.cars[1].group.traverseVisible((o) => { if ('isMesh' in o) meshes++; });
+    return meshes === 0;
+  });
+  const before = await lights();
+  expect(await wrecked()).toBe(false);
+  await alone(page);
+  await expect.poll(wrecked).toBe(true);
+  expect(await lights()).toBe(before);
+});

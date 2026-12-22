@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="description" content="Car soccer in the browser. Play 1v1 and 2v2 matches against bots." />
+    <title>Octane Arena</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23080c18'/%3E%3Cpath d='M16 4a12 12 0 0 0 0 24z' fill='%233aa0ff'/%3E%3Cpath d='M16 4a12 12 0 0 1 0 24z' fill='%23ff7a2a'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <canvas id="view" aria-label="Game view"></canvas>
+    <div id="hud" hidden></div>
+    <div id="menu"></div>
+    <div id="error" role="alert" hidden><h1>Octane Arena cannot start</h1><p></p></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

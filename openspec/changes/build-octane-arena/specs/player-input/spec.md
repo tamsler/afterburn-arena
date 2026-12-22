@@ -1,0 +1,50 @@
+# Spec Delta
+
+## Purpose
+
+Defines how a player controls the car and menus with a keyboard or a gamepad.
+
+## ADDED Requirements
+
+### Requirement: Keyboard controls
+Every driving action SHALL be available from the keyboard without keys that trigger browser or system shortcuts.
+
+#### Scenario: Driving with the keyboard
+- **WHEN** the player uses the documented keys
+- **THEN** they can throttle, reverse, steer, pitch, roll, jump, boost, powerslide, switch camera and pause
+
+#### Scenario: Page does not scroll
+- **WHEN** the player presses Space or an arrow key during a match
+- **THEN** the page does not scroll
+
+### Requirement: Gamepad controls
+Every driving action and all menus SHALL be usable from a standard gamepad with analog steering, throttle and air control.
+
+#### Scenario: Analog steering
+- **WHEN** the player tilts the stick halfway
+- **THEN** the car steers less sharply than at full tilt
+
+#### Scenario: Stick drift
+- **WHEN** the stick rests slightly off-center
+- **THEN** the car does not steer
+
+### Requirement: Automatic device switching
+The game SHALL follow whichever device was used last and show button prompts for it.
+
+#### Scenario: Picking up a gamepad
+- **WHEN** the player presses a gamepad button after using the keyboard
+- **THEN** the gamepad controls the car and on-screen prompts show gamepad buttons
+
+### Requirement: Reliable button presses
+Each press of jump SHALL register exactly once, whatever the display's frame rate.
+
+#### Scenario: Quick tap
+- **WHEN** the player taps jump very briefly
+- **THEN** the car jumps once
+
+### Requirement: Loss of focus
+The game SHALL release all held inputs and pause the match when its tab or window loses focus.
+
+#### Scenario: Switching tabs
+- **WHEN** the player switches to another tab while holding throttle
+- **THEN** the match is paused, and on return the car is not driving by itself

@@ -1,0 +1,66 @@
+# Octane Arena
+
+Car soccer in the browser. Play 1v1 or 2v2 with bots: boost, dodge, fly, drive on the walls, and put the ball in the other goal. Everything runs on your computer; there is no server.
+
+**[Play it in your browser](https://tamsler.github.io/octane-arena/)** (desktop, with a keyboard or gamepad)
+
+## Run it
+
+You need [Node.js](https://nodejs.org) 22.13 or newer (24 or 26 also work) and [pnpm](https://pnpm.io).
+
+```sh
+pnpm install
+pnpm dev
+```
+
+Open the address it prints (usually http://localhost:5173). Use a desktop browser with WebGL 2.
+
+## Controls
+
+| Action | Keyboard | Gamepad |
+|---|---|---|
+| Drive and reverse | W / S | RT / LT |
+| Steer | A / D | Left stick |
+| Jump, double jump | Space | A |
+| Dodge | Direction + Space in the air | Stick + A in the air |
+| Boost | J or left mouse | B |
+| Powerslide | K | X |
+| Nose down / up in the air | W / S | Left stick |
+| Air roll | Q / E | LB / RB, or hold X |
+| Ball camera | L | Y |
+| Pause | Esc or P | Menu |
+
+If your car lands on its roof, press jump to flip it over.
+
+## Test and build
+
+```sh
+pnpm test          # simulation, bots, input, replay and cameras (about 15 seconds)
+pnpm test:browser  # the built game in Chrome (Chrome must be installed)
+pnpm build         # type-checks, then writes static files to dist/
+pnpm preview       # serves dist/ locally
+```
+
+The contents of `dist/` can be hosted on any static file server.
+
+Every push to `main` runs the tests, builds the game and publishes it to GitHub Pages. See `.github/workflows/deploy.yml`.
+
+## How the code is organized
+
+| Folder | What it does |
+|---|---|
+| `src/sim` | The game itself: arena shape, ball, cars, contacts, match rules. All tuning numbers are in `constants.ts`. |
+| `src/bots` | Computer players. They read the match state and return the same controls a person would. Difficulty levels are in `skill.ts`. |
+| `src/input` | Keyboard and gamepad. |
+| `src/replay` | Recording and playing back goals. |
+| `src/render` | Three.js scene, effects and cameras. |
+| `src/ui` | Menus and in-match display. |
+| `openspec` | Specs and change plans. |
+
+`src/sim` and `src/bots` do not use the browser or Three.js, so they can also run on a server. A test enforces this.
+
+Add `?debug` to the address of a built game to reach the running game as `window.game` in the console.
+
+## Planning changes
+
+The project uses [OpenSpec](https://github.com/Fission-AI/OpenSpec). `openspec list` shows changes in progress.

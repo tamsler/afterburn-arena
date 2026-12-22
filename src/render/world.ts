@@ -1,0 +1,216 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import type { Vec3 } from '../sim/math';
+import type { SimEvent, Team } from '../sim/types';
+import type { Frame } from '../replay/frame';
+import type { Quality } from '../settings';
+import { ArenaView } from './arena';
+import { BallView } from './ball';
+import type { CameraPose } from './camera';
+import { CarView } from './car';
+import { Effects, type EffectResult } from './effects';
+import { TEAM_COLOR } from './palette';
+
+const QUALITY = {
+  low: { pixels: 1, samples: 0, crowd: 1400, particles: 3000, bloom: 0.5 },
+  medium: { pixels: 1.25, samples: 2, crowd: 4000, particles: 7000, bloom: 0.75 },
+  high: { pixels: 1.75, samples: 4, crowd: 8000, particles: 12000, bloom: 1 },
+} as const;
+
+const BLOOM = 0.62;
+
+/** Color fringing, speed blur, vignette and the flash after a goal. Runs before tone mapping. */
+const LENS = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uPulse: { value: 0 },
+    uSpeed: { value: 0 },
+    uFlash: { value: new THREE.Color(0, 0, 0) },
+    uGrey: { value: 0 },
+  },
+  vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse; uniform float uPulse; uniform float uSpeed; uniform vec3 uFlash; uniform float uGrey;
+    varying vec2 vUv;
+    void main() {
+      vec2 d = vUv - 0.5;
+      float r2 = dot(d, d);
+      float fringe = (0.0025 + uPulse * 0.022) * r2 * 4.0;
+      float blur = (uSpeed * 0.030 + uPulse * 0.05) * r2 * 4.0;
+      vec3 c = vec3(0.0);
+      const int N = 5;
+      for (int i = 0; i < N; i++) {
+        float t = float(i) / float(N - 1);
+        vec2 p = vUv - d * blur * t;
+        c.r += texture2D(tDiffuse, p + d * fringe).r;
+        c.g += texture2D(tDiffuse, p).g;
+        c.b += texture2D(tDiffuse, p - d * fringe).b;
+      }
+      c /= float(N);
+      c *= 1.0 - smoothstep(0.18, 0.62, r2) * 0.75;
+      c = mix(c, vec3(dot(c, vec3(0.3, 0.6, 0.1))), uGrey * 0.55);
+      c += uFlash * (0.35 + r2);
+      gl_FragColor = vec4(c, 1.0);
+    }`,
+};
+
+export class World {
+  readonly camera = new THREE.PerspectiveCamera(70, 1, 0.08, 900);
+  private readonly renderer: THREE.WebGLRenderer;
+  readonly scene = new THREE.Scene();
+  private readonly arena: ArenaView;
+  private readonly ball = new BallView();
+  cars: CarView[] = [];
+  private effects: Effects | null = null;
+  private composer!: EffectComposer;
+  private bloom!: UnrealBloomPass;
+  private lens!: ShaderPass;
+  private teams: Team[] = [];
+  private pulse = 0;
+  private readonly flash = new THREE.Color(0, 0, 0);
+
+  constructor(canvas: HTMLCanvasElement, private quality: Quality) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.15;
+    this.scene.background = new THREE.Color(0x02030a);
+    this.scene.environment = this.reflections();
+    this.scene.environmentIntensity = 0.75;
+    this.scene.add(new THREE.HemisphereLight(0x9db8ff, 0x1a1030, 0.45));
+    for (const [x, z, color] of [[-30, -40, 0x8fc4ff], [30, 40, 0xffb98f]]) {
+      const l = new THREE.DirectionalLight(color, 1.2);
+      l.position.set(x, 40, z);
+      this.scene.add(l);
+    }
+    this.arena = new ArenaView({ crowd: QUALITY[quality].crowd });
+    this.scene.add(this.arena.group, this.ball.group);
+    this.buildComposer();
+    window.addEventListener('resize', () => this.resize());
+  }
+
+  /** A small lit room, blurred into an environment map, gives paint and glass something to reflect. */
+  private reflections(): THREE.Texture {
+    const room = new THREE.Scene();
+    room.background = new THREE.Color(0x05070f);
+    const panel = (color: THREE.Color, w: number, h: number, x: number, y: number, z: number) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }));
+      m.position.set(x, y, z);
+      m.lookAt(0, 0, 0);
+      room.add(m);
+    };
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      const team = TEAM_COLOR[Math.cos(a) < 0 ? 0 : 1];
+      panel(new THREE.Color(4, 4.4, 5), 2.2, 0.5, Math.sin(a) * 9, 6.5, Math.cos(a) * 9);
+      panel(team.clone().multiplyScalar(2.6), 3.2, 0.35, Math.sin(a) * 10, 1.6, Math.cos(a) * 10);
+    }
+    panel(new THREE.Color(1.6, 1.8, 2.4), 7, 7, 0, 10, 0);
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const map = pmrem.fromScene(room, 0.03).texture;
+    pmrem.dispose();
+    return map;
+  }
+
+  private buildComposer(): void {
+    const q = QUALITY[this.quality];
+    for (const p of this.composer?.passes ?? []) p.dispose();
+    this.composer?.dispose();
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixels));
+    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: q.samples });
+    this.composer = new EffectComposer(this.renderer, target);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), BLOOM, 0.55, 0.72);
+    this.composer.addPass(this.bloom);
+    this.lens = new ShaderPass(LENS);
+    this.composer.addPass(this.lens);
+    this.composer.addPass(new OutputPass());
+    this.resize();
+  }
+
+  resize(): void {
+    const w = Math.max(1, window.innerWidth);
+    const h = Math.max(1, window.innerHeight);
+    this.renderer.setSize(w, h, false);
+    this.composer.setPixelRatio(this.renderer.getPixelRatio());
+    this.composer.setSize(w, h);
+    const k = QUALITY[this.quality].bloom * this.renderer.getPixelRatio();
+    this.bloom.setSize(w * k, h * k);
+    this.camera.aspect = w / h;
+  }
+
+  setQuality(quality: Quality): void {
+    if (quality === this.quality) return;
+    this.quality = quality;
+    this.arena.setCrowd(QUALITY[quality].crowd);
+    this.buildComposer();
+    if (this.teams.length) this.buildCars(this.teams);
+  }
+
+  /** Show a car for each seat. A rematch keeps the cars it has, so that nothing is rebuilt at kickoff. */
+  setCars(teams: Team[]): void {
+    if (this.effects && teams.join() === this.teams.join()) this.clearEffects();
+    else this.buildCars(teams);
+  }
+
+  private buildCars(teams: Team[]): void {
+    for (const c of this.cars) { this.scene.remove(c.group); c.dispose(); }
+    if (this.effects) { this.scene.remove(this.effects.group); this.effects.dispose(); }
+    this.teams = [...teams];
+    this.cars = teams.map((t, i) => new CarView(t, (i + (t === 1 ? 1 : 0)) % 2));
+    for (const c of this.cars) this.scene.add(c.group);
+    this.effects = new Effects(this.cars, teams, this.arena, QUALITY[this.quality].particles);
+    this.scene.add(this.effects.group);
+  }
+
+  event(e: SimEvent, frame: Frame): EffectResult {
+    const r = this.effects!.event(e, frame);
+    this.pulse = Math.max(this.pulse, r.pulse);
+    if (r.flash) this.flash.copy(r.flash).multiplyScalar(0.09);
+    return r;
+  }
+
+  clearEffects(): void { this.effects?.clear(); this.pulse = 0; this.flash.setRGB(0, 0, 0); }
+
+  /**
+   * Draw one frame. `dt` is game time, which stops when paused and slows in replays.
+   * `speed` from 0 to 1 blurs the edges of the view, and `grey` drains its color.
+   */
+  render(frame: Frame, dt: number, pose: CameraPose, speed = 0, grey = 0): void {
+    this.camera.position.set(pose.pos.x, pose.pos.y, pose.pos.z);
+    this.camera.up.set(pose.up.x, pose.up.y, pose.up.z);
+    this.camera.lookAt(pose.look.x, pose.look.y, pose.look.z);
+    const half = Math.tan((pose.fov * Math.PI) / 360);
+    this.camera.fov = THREE.MathUtils.clamp((Math.atan(half / Math.max(this.camera.aspect, 1)) * 360) / Math.PI, 20, 110);
+    this.camera.updateProjectionMatrix();
+    this.camera.updateMatrixWorld();
+
+    frame.cars.forEach((c, i) => { this.cars[i].update(c, dt, frame.time); this.cars[i].group.updateMatrixWorld(true); });
+    this.ball.update(frame, dt);
+    this.effects!.update(frame, dt, this.camera.position, this.ball.color);
+    this.arena.update(frame.time, dt, frame.pads);
+
+    this.pulse *= Math.exp(-dt * 3.2);
+    this.flash.multiplyScalar(Math.exp(-dt * 5));
+    const u = this.lens.uniforms;
+    u.uPulse.value = this.pulse;
+    // An explosion is bright enough by itself. With full bloom, one close to the camera whites out the view.
+    this.bloom.strength = BLOOM * (1 - 0.8 * Math.min(1, this.pulse));
+    u.uSpeed.value += (speed - u.uSpeed.value) * (1 - Math.exp(-dt * 6));
+    u.uGrey.value += (grey - u.uGrey.value) * (1 - Math.exp(-dt * 6));
+    u.uFlash.value.copy(this.flash);
+    this.composer.render(dt);
+  }
+
+  /** Where a point appears on screen, in CSS pixels. `front` is false if it is behind the camera. */
+  project(p: Vec3): { x: number; y: number; front: boolean; distance: number } {
+    const v = new THREE.Vector3(p.x, p.y, p.z);
+    const distance = v.distanceTo(this.camera.position);
+    const front = v.clone().applyMatrix4(this.camera.matrixWorldInverse).z < 0;
+    v.project(this.camera);
+    return { x: (v.x * 0.5 + 0.5) * window.innerWidth, y: (0.5 - v.y * 0.5) * window.innerHeight, front, distance };
+  }
+}

@@ -1,0 +1,141 @@
+import { describe, expect, it } from 'vitest';
+import { MATCH, TICK_RATE } from '../src/sim/constants';
+import { v3 } from '../src/sim/math';
+import { createMatch, endReplay } from '../src/sim/match';
+import { playing, put, run } from './helpers';
+import type { MatchState } from '../src/sim/types';
+
+const scoreFor = (m: MatchState, team: 0 | 1) => {
+  m.ball.pos = v3(0, 1, team === 0 ? 53 : -53);
+  m.ball.vel = v3(0, 0, team === 0 ? 5 : -5);
+  return run(m, 1 / TICK_RATE);
+};
+
+describe('kickoff', () => {
+  it('has the right number of cars and fair positions', () => {
+    for (const teamSize of [1, 2] as const) for (let seed = 1; seed < 20; seed++) {
+      const m = createMatch({ teamSize, seed });
+      expect(m.cars).toHaveLength(teamSize * 2);
+      for (let i = 0; i < teamSize; i++) {
+        const a = m.cars[i].pos;
+        const b = m.cars[i + teamSize].pos;
+        expect(b.x).toBeCloseTo(-a.x);
+        expect(b.z).toBeCloseTo(-a.z);
+      }
+      expect(m.ball.pos).toMatchObject({ x: 0, z: 0 });
+      expect(m.cars.every((c) => c.boost === 33)).toBe(true);
+    }
+  });
+
+  it('counts 3-2-1 with cars held still and the clock stopped', () => {
+    const m = createMatch();
+    const start = { ...m.cars[0].pos };
+    const ev = run(m, 2.95, { throttle: 1, boost: true });
+    expect(ev.filter((e) => e.type === 'count').map((e) => (e.type === 'count' ? e.n : 0))).toEqual([3, 2, 1]);
+    expect(m.cars[0].pos).toEqual(start);
+    expect(m.clock).toBe(MATCH.duration);
+    const go = run(m, 0.5, { throttle: 1 });
+    expect(go.some((e) => e.type === 'go')).toBe(true);
+    expect(m.cars[0].pos).not.toEqual(start);
+  });
+});
+
+describe('goals', () => {
+  it('scores, credits the scorer, celebrates with the clock stopped, then kicks off', () => {
+    const m = playing();
+    m.lastTouch = [0, null];
+    const ev = scoreFor(m, 0);
+    const goal = ev.find((e) => e.type === 'goal');
+    expect(goal).toMatchObject({ info: { team: 0, scorer: 0, ownGoal: false } });
+    expect(m.score).toEqual([1, 0]);
+    expect(m.stats[0]).toMatchObject({ goals: 1, shots: 1 });
+    const clock = m.clock;
+    run(m, MATCH.celebration - 0.1);
+    expect(m.phase).toBe('goal');
+    run(m, 0.2);
+    expect(m.phase).toBe('countdown');
+    expect(m.clock).toBe(clock);
+    expect(m.score).toEqual([1, 0]);
+  });
+
+  it('gives an own goal to the other team', () => {
+    const m = playing();
+    m.lastTouch = [0, null];
+    expect(scoreFor(m, 1).find((e) => e.type === 'goal')).toMatchObject({ info: { team: 1, scorer: null, ownGoal: true } });
+    expect(m.score).toEqual([0, 1]);
+    expect(m.stats[0].goals).toBe(0);
+  });
+
+  it('throws nearby cars away', () => {
+    const m = playing();
+    put(m, 0, v3(2, 0.3, 44), v3(0, 0, 1));
+    scoreFor(m, 0);
+    expect(m.cars[0].vel.z).toBeLessThan(-5);
+  });
+
+  it('waits for the replay to end when replays are on', () => {
+    const m = playing({ replays: true });
+    scoreFor(m, 0);
+    run(m, MATCH.celebration + 2);
+    expect(m.phase).toBe('replay');
+    expect(endReplay(m).some((e) => e.type === 'kickoff')).toBe(true);
+    expect(m.phase).toBe('countdown');
+  });
+});
+
+describe('clock', () => {
+  it('plays on at zero while the ball is in the air, and a goal then counts', () => {
+    const m = playing();
+    m.clock = 0.1;
+    m.ball.pos = v3(0, 15, 0);
+    run(m, 0.6);
+    expect(m.phase).toBe('play');
+    expect(m.clock).toBe(0);
+    scoreFor(m, 0);
+    expect(m.score).toEqual([1, 0]);
+    run(m, MATCH.celebration + 0.1);
+    expect(m).toMatchObject({ phase: 'over', winner: 0 });
+  });
+
+  it('ends when the ball lands and one team leads', () => {
+    const m = playing();
+    m.score = [1, 2];
+    m.clock = 0.1;
+    m.ball.pos = v3(0, 4, 0);
+    const ev = run(m, 2);
+    expect(ev.some((e) => e.type === 'over')).toBe(true);
+    expect(m.winner).toBe(1);
+  });
+
+  it('goes to overtime on a tie, won by the next goal without a replay', () => {
+    const m = playing({ replays: true });
+    m.clock = 0.05;
+    const ev = run(m, 0.2);
+    expect(ev.some((e) => e.type === 'overtime')).toBe(true);
+    run(m, MATCH.overtimeIntro + MATCH.countdown + 0.1);
+    expect(m.phase).toBe('play');
+    run(m, 5);
+    expect(m.clock).toBeGreaterThan(4.9);
+    expect(m.phase).toBe('play');
+    scoreFor(m, 1);
+    run(m, MATCH.celebration + 0.1);
+    expect(m).toMatchObject({ phase: 'over', winner: 1 });
+  });
+});
+
+describe('statistics', () => {
+  it('counts a shot, and a save that stops one', () => {
+    const m = playing();
+    m.ball.pos = v3(0, 0.93, 20);
+    put(m, 0, v3(0, 0.29, 17), v3(0, 0, 1), v3(0, 1, 0), v3(0, 0, 14));
+    const ev = run(m, 0.3);
+    expect(ev.some((e) => e.type === 'shot' && e.car === 0)).toBe(true);
+    expect(m.threat).toBe(1);
+    put(m, 1, v3(m.ball.pos.x, 0.29, m.ball.pos.z + 5), v3(0, 0, -1), v3(0, 1, 0), v3(0, 0, -15));
+    m.ball.pos.y = 0.93; m.ball.vel.y = 0;
+    const back = run(m, 0.4, {}, (e) => e.some((x) => x.type === 'save'));
+    expect(back.some((e) => e.type === 'save' && e.car === 1)).toBe(true);
+    expect(m.stats[1].saves).toBe(1);
+    expect(m.stats[0].shots).toBe(1);
+  });
+});
