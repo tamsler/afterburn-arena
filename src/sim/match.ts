@@ -1,6 +1,6 @@
-import { ballInGoal, createBall, predictBall, stepBall } from './ball';
+import { ballInGoal, ballIsDown, createBall, predictBall, stepBall } from './ball';
 import { createCar, limitCar, placeCar, updateCar } from './car';
-import { BALL, BOOST, DEMO, DT, MATCH } from './constants';
+import { BOOST, DEMO, DT, MATCH } from './constants';
 import { carArena, carBall, carCar } from './contacts';
 import { addTo, clone, dist, norm, sub, v3 } from './math';
 import { createPads } from './pads';
@@ -215,7 +215,7 @@ function simulate(m: MatchState, inputs: ControlInput[], events: SimEvent[]): vo
   if (m.config.practice) return;
   if (m.overtime) { m.clock += DT; return; }
   m.clock = Math.max(0, m.clock - DT);
-  if (m.clock <= 0 && m.ball.pos.y < BALL.radius + 0.05) endRegulation(m, events);
+  if (m.clock <= 0 && ballIsDown(m.ball)) endRegulation(m, events);
 }
 
 /** Advance the match by one fixed step. `inputs` is indexed by car id. */

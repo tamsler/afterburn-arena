@@ -1,3 +1,4 @@
+import { ballIsDown } from '../sim/ball';
 import { placeCar, REST_HEIGHT } from '../sim/car';
 import { BALL, BOOST, CAR, DT } from '../sim/constants';
 import { v3 } from '../sim/math';
@@ -126,9 +127,6 @@ export class Training implements Practice {
     const m = this.match;
     const goal = events.find((e) => e.type === 'goal');
     if (goal) return goal.info.team === 0;
-    // A ball can also come to rest a little higher, on the curve below a wall.
-    const { pos, vel } = m.ball;
-    const landed = pos.y < BALL.radius + 0.05 || (!vel.x && !vel.y && !vel.z);
     const touched = m.lastTouchTeam !== null;
     if (this.pack.kind === 'save') {
       if (m.tick % LOOK_EVERY || (!touched && this.time > 0)) return null;
@@ -136,7 +134,7 @@ export class Training implements Practice {
       this.clear = touched && away ? this.clear + LOOK_EVERY * DT : 0;
       return this.clear >= CLEAR || (this.time <= 0 && away) ? true : null;
     }
-    if (this.pack.kind === 'aerial' && !touched && pos.y < GROUND_REACH) return false;
-    return this.time <= 0 && landed ? false : null;
+    if (this.pack.kind === 'aerial' && !touched && m.ball.pos.y < GROUND_REACH) return false;
+    return this.time <= 0 && ballIsDown(m.ball) ? false : null;
   }
 }

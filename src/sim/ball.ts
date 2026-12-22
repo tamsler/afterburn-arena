@@ -83,6 +83,13 @@ export function ballInGoal(ball: BallState): Team | null {
   return ball.pos.z < 0 ? 0 : 1;
 }
 
+/**
+ * The ball has come down, which ends play once time is up. It can also come to rest a little higher
+ * than the floor, on the curve below a wall.
+ */
+export const ballIsDown = ({ pos, vel }: BallState): boolean =>
+  pos.y < BALL.radius + 0.05 || (vel.x === 0 && vel.y === 0 && vel.z === 0);
+
 export interface BallSample { t: number; pos: Vec3; vel: Vec3 }
 
 /** Where the ball will go if nothing touches it. Stops early if it enters a goal. */

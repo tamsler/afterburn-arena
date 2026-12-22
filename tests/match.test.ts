@@ -107,6 +107,17 @@ describe('clock', () => {
     expect(m.winner).toBe(1);
   });
 
+  it('ends when the ball has come to rest on the curve below a wall', () => {
+    const m = playing();
+    m.score = [1, 0];
+    m.clock = 0.05;
+    m.ball.pos = v3(37.6, 1.3, 0);
+    m.ball.vel = v3();
+    run(m, 8, {}, (e) => e.some((x) => x.type === 'over'));
+    expect(m.ball.pos.y).toBeGreaterThan(0.98);
+    expect(m).toMatchObject({ phase: 'over', winner: 0 });
+  });
+
   it('goes to overtime on a tie, won by the next goal without a replay', () => {
     const m = playing({ replays: true });
     m.clock = 0.05;

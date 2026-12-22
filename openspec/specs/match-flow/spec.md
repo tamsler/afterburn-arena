@@ -32,7 +32,7 @@ A match SHALL last 5 minutes by default, and the clock SHALL run only while the 
 - **THEN** the clock does not advance
 
 ### Requirement: Clock reaching zero
-When the clock reaches zero, play SHALL continue until the ball touches the ground or a goal is scored.
+When the clock reaches zero, play SHALL continue until the ball touches the ground, comes to rest or a goal is scored.
 
 #### Scenario: Ball in the air
 - **WHEN** the clock reaches zero with the ball in the air
@@ -41,6 +41,11 @@ When the clock reaches zero, play SHALL continue until the ball touches the grou
 #### Scenario: Ball lands with a leader
 - **WHEN** the ball touches the ground after the clock reaches zero and one team leads
 - **THEN** the match ends and that team wins
+
+#### Scenario: Ball resting against a wall
+
+- **WHEN** the clock is at zero and the ball has come to rest on the curve below a wall
+- **THEN** regulation ends as if the ball had touched the ground
 
 ### Requirement: Goals
 A goal SHALL add one to the scoring team's score, name the scorer, and lead to a new kickoff.
