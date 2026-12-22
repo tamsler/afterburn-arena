@@ -27,7 +27,7 @@ export const DEFAULTS: Settings = {
   quality: 'high', shake: true, fov: 100, distance: 3.2, minutes: 5, mode: 1, difficulty: 'rookie',
 };
 
-const KEY = 'octane-arena:settings';
+const KEY = 'afterburn-arena:settings';
 
 /** Load saved choices. Anything missing, invalid or blocked falls back to the default. */
 export function loadSettings(): Settings {

@@ -2,7 +2,7 @@
 
 ## Why
 
-There is no quick way to play fast, physics-driven car soccer in a browser tab: the established games need an install, an account and a launcher. Octane Arena is an original take on the genre that opens from a URL and gets a player into a 1v1 or 2v2 match against bots within a few clicks, with animation and effects that make every hit and goal feel big.
+There is no quick way to play fast, physics-driven car soccer in a browser tab: the established games need an install, an account and a launcher. Afterburn Arena is an original take on the genre that opens from a URL and gets a player into a 1v1 or 2v2 match against bots within a few clicks, with animation and effects that make every hit and goal feel big.
 
 ## What Changes
 

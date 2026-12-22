@@ -131,7 +131,7 @@ export class Menu {
 
   private draw(): void {
     const heading = {
-      main: '<h1><span>Octane</span> <em>Arena</em></h1>',
+      main: '<h1><span>Afterburn</span> <em>Arena</em></h1>',
       pause: '<h2>Paused</h2>', settings: '<h2>Settings</h2>',
       controls: `<h2>Controls</h2><table class="keys"><thead><tr><th scope="col">Action</th><th scope="col">Keyboard</th><th scope="col">Gamepad</th></tr></thead><tbody>${
         CONTROLS.map(([a, k, g]) => `<tr><th scope="row">${a}</th><td>${k}</td><td>${g}</td></tr>`).join('')}</tbody></table>`,

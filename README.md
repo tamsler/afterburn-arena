@@ -1,8 +1,8 @@
-# Octane Arena
+# Afterburn Arena
 
 Car soccer in the browser. Play 1v1 or 2v2 with bots: boost, dodge, fly, drive on the walls, and put the ball in the other goal. Everything runs on your computer; there is no server.
 
-**[Play it in your browser](https://tamsler.github.io/octane-arena/)** (desktop, with a keyboard or gamepad)
+**[Play it in your browser](https://tamsler.github.io/afterburn-arena/)** (desktop, with a keyboard or gamepad)
 
 ## Run it
 
