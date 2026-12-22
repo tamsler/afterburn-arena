@@ -43,7 +43,7 @@ pnpm preview       # serves dist/ locally
 
 The contents of `dist/` can be hosted on any static file server.
 
-Every push to `main` runs the tests, builds the game and publishes it to GitHub Pages. See `.github/workflows/deploy.yml`.
+Every push to `main` runs the tests, builds the game and publishes it to GitHub Pages. See `.github/workflows/deploy.yml`. Pull requests get the same tests, plus a check for packages with known vulnerabilities.
 
 ## How the code is organized
 
@@ -64,6 +64,10 @@ Add `?debug` to the address of a built game to reach the running game as `window
 ## Planning changes
 
 The project uses [OpenSpec](https://github.com/Fission-AI/OpenSpec). `openspec list` shows changes in progress.
+
+## Security
+
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
 ## License
 
