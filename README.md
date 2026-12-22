@@ -64,3 +64,7 @@ Add `?debug` to the address of a built game to reach the running game as `window
 ## Planning changes
 
 The project uses [OpenSpec](https://github.com/Fission-AI/OpenSpec). `openspec list` shows changes in progress.
+
+## License
+
+[MIT](LICENSE)
