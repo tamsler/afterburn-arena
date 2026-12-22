@@ -41,6 +41,9 @@ test('plays from the menu through a goal, replay and result to a rematch', async
   await until(page, 'over');
   await expect(page.locator('#menu h2')).toHaveText('Victory');
   await expect(page.locator('tr.me')).toContainText('You');
+  await page.keyboard.press('Space'); // a jump that comes too late must not close the result
+  await expect(page.locator('#menu h2')).toHaveText('Victory');
+  await page.waitForTimeout(650);
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => window.game.match.phase === 'countdown' && window.game.match.score[0] === 0);
   await expect(page.locator('[data-id=blue]')).toHaveText('0');
@@ -117,6 +120,15 @@ test('can be paused before the first frame of a match', async ({ page }) => {
   });
   await expect(page.locator('#menu h2')).toHaveText('Paused');
   await page.waitForTimeout(200);
+});
+
+test('lists every control for keyboard and gamepad', async ({ page }) => {
+  await page.goto('/?debug');
+  await page.locator('button', { hasText: 'Controls' }).click();
+  const rows = page.locator('#menu table tbody tr');
+  await expect(rows).toHaveCount(13);
+  for (const row of await rows.all()) await expect(row).toBeVisible();
+  for (const text of ['Boost', 'Sound on or off', 'reset, or restart a shot']) await expect(page.locator('#menu table')).toContainText(text);
 });
 
 test('remembers settings after a reload', async ({ page }) => {

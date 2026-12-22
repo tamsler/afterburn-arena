@@ -104,6 +104,13 @@ export interface MatchConfig {
   /** When true, the match waits in the replay phase after a goal until `endReplay` is called. */
   replays: boolean;
   seed: number;
+  /**
+   * One car alone with the ball. Play starts at once, the clock stands still, and after a goal the
+   * match waits in the goal phase until someone puts the ball back.
+   */
+  practice: boolean;
+  /** Keep every tank full. */
+  unlimitedBoost: boolean;
 }
 
 export interface GoalInfo { team: Team; scorer: number | null; ownGoal: boolean; speed: number }

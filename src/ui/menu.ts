@@ -1,11 +1,19 @@
 import { CHOICES, type Settings } from '../settings';
 import type { MatchState } from '../sim/types';
 import type { Device, MenuKey } from '../input/input';
+import type { Bests } from '../bests';
+import { PACKS, type PackId } from '../practice/shots';
+import type { Training } from '../practice/training';
+import type { Kind } from './hud';
 
-export type Screen = 'main' | 'settings' | 'controls' | 'pause' | 'results';
+export type Screen = 'main' | 'settings' | 'controls' | 'pause' | 'results' | 'training' | 'pack';
 
 export interface MenuActions {
   play(): void;
+  free(): void;
+  train(pack: PackId): void;
+  /** Leave a finished pack to choose another. */
+  packs(): void;
   resume(): void;
   restart(): void;
   quit(): void;
@@ -23,6 +31,8 @@ interface Row {
   /** A list of values to step through when set. */
   key?: keyof Settings;
   primary?: boolean;
+  /** Shown at the right end of a button. */
+  note?: string;
 }
 
 const LABEL: { [K in keyof Settings]: (v: Settings[K]) => string } = {
@@ -34,6 +44,7 @@ const LABEL: { [K in keyof Settings]: (v: Settings[K]) => string } = {
   volume: (v) => (v ? `${v}%` : 'Off'),
   crowd: (v) => (v ? `${v}%` : 'Off'),
   muted: (v) => (v ? 'Yes' : 'No'),
+  freeBoost: (v) => (v === 'unlimited' ? 'Unlimited' : 'Normal'),
   mode: (v) => `${v}v${v}`,
   difficulty: (v) => ({ rookie: 'Rookie', pro: 'Pro', ace: 'Ace' })[v],
 };
@@ -50,7 +61,12 @@ const CONTROLS: [string, string, string][] = [
   ['Ball camera', 'L', 'Y'],
   ['Sound on or off', 'M', 'View'],
   ['Pause', 'Esc or P', 'Menu'],
+  ['Practice: reset, or restart a shot', 'R', 'D-pad down'],
+  ['Practice: bring the ball, or skip a shot', 'F', 'D-pad up'],
 ];
+
+/** Milliseconds for which a new result screen ignores the confirm key. */
+const RESULT_GUARD = 600;
 
 /** All full-screen menus. Works the same with mouse, keyboard and gamepad. */
 export class Menu {
@@ -59,8 +75,11 @@ export class Menu {
   private index = 0;
   private parent: Screen = 'main';
   private results = '';
+  private opened = 0;
+  /** What the pause menu belongs to. */
+  kind: Kind = 'match';
 
-  constructor(private readonly root: HTMLElement, private readonly settings: Settings, private readonly on: MenuActions) {
+  constructor(private readonly root: HTMLElement, private readonly settings: Settings, private readonly bests: Bests, private readonly on: MenuActions) {
     root.addEventListener('mousedown', (e) => e.preventDefault()); // keep keyboard focus on the game
     root.addEventListener('mousemove', (e) => {
       const i = this.rowAt(e.target);
@@ -92,6 +111,7 @@ export class Menu {
   open(screen: Screen): void {
     if (screen === 'main' || screen === 'pause') this.parent = screen;
     this.screen = screen;
+    this.opened = performance.now();
     this.index = 0;
     const back: Row = { label: 'Back', go: () => this.open(this.parent) };
     this.rows = {
@@ -100,12 +120,27 @@ export class Menu {
         { label: 'Mode', key: 'mode' as const },
         { label: 'Bots', key: 'difficulty' as const },
         { label: 'Match length', key: 'minutes' as const },
+        { label: 'Free play', go: () => this.on.free() },
+        { label: 'Training', go: () => this.open('training') },
         { label: 'Settings', go: () => this.open('settings') },
         { label: 'Controls', go: () => this.open('controls') },
       ],
+      training: [
+        ...Object.values(PACKS).map(({ id, name, shots }): Row => ({
+          label: name, go: () => this.on.train(id),
+          note: this.bests[id] === undefined ? `${shots.length} shots` : `Best ${this.bests[id]} of ${shots.length}`,
+        })),
+        back,
+      ],
+      pack: [
+        { label: 'Try again', go: () => this.on.restart(), primary: true },
+        { label: 'Other packs', go: () => this.on.packs() },
+        { label: 'Main menu', go: () => this.on.quit() },
+      ],
       pause: [
         { label: 'Resume', go: () => this.on.resume(), primary: true },
-        { label: 'Restart match', go: () => this.on.restart() },
+        this.kind === 'free' ? { label: 'Boost', key: 'freeBoost' as const }
+          : { label: this.kind === 'training' ? 'Restart pack' : 'Restart match', go: () => this.on.restart() },
         { label: 'Settings', go: () => this.open('settings') },
         { label: 'Controls', go: () => this.open('controls') },
         { label: 'Quit to menu', go: () => this.on.quit() },
@@ -145,13 +180,25 @@ export class Menu {
     this.open('results');
   }
 
+  /** The result of a training pack. */
+  showPack(t: Training, newBest: boolean): void {
+    const total = t.pack.shots.length;
+    this.results = `
+      <h2>${t.pack.name}</h2>
+      <p class="outcome">${t.score} of ${total} made on the first try${newBest ? '. <b>New best!</b>' : ''}</p>
+      <ol class="shots">${t.pack.shots.map((s, i) => `<li class="${t.results[i] ? 'made' : ''}">${s.name}<span>${t.results[i] ? 'Made' : 'Not yet'}</span></li>`).join('')}</ol>`;
+    this.open('pack');
+  }
+
   private draw(): void {
     const heading = {
       main: '<h1><span>Afterburn</span> <em>Arena</em></h1>',
       pause: '<h2>Paused</h2>', settings: '<h2>Settings</h2>',
       controls: `<h2>Controls</h2><table class="keys"><thead><tr><th scope="col">Action</th><th scope="col">Keyboard</th><th scope="col">Gamepad</th></tr></thead><tbody>${
         CONTROLS.map(([a, k, g]) => `<tr><th scope="row">${a}</th><td>${k}</td><td>${g}</td></tr>`).join('')}</tbody></table>`,
+      training: '<h2>Training</h2>',
       results: this.results,
+      pack: this.results,
     }[this.screen!];
     this.root.hidden = false;
     this.root.dataset.screen = this.screen!;
@@ -162,7 +209,7 @@ export class Menu {
   }
 
   private row(r: Row, i: number): string {
-    if (!r.key) return `<button type="button" tabindex="-1" data-row="${i}" class="${r.primary ? 'primary' : ''}">${r.label}</button>`;
+    if (!r.key) return `<button type="button" tabindex="-1" data-row="${i}" class="${r.primary ? 'primary' : ''}">${r.label}${r.note ? `<small>${r.note}</small>` : ''}</button>`;
     return `<div class="choice" data-row="${i}" data-key="${r.key}"><span>${r.label}</span>
       <button type="button" tabindex="-1" data-step="-1" aria-label="Previous ${r.label}">‹</button>
       <output>${this.value(r.key)}</output>
@@ -190,8 +237,13 @@ export class Menu {
   }
 
   /** Returns true if a menu is open, since it then takes all menu keys. */
-  key(k: MenuKey): boolean {
+  key(k: MenuKey, repeat = false): boolean {
     if (!this.screen) return false;
+    // Holding a key moves through a menu, but must not choose anything.
+    if (repeat && (k === 'confirm' || k === 'back')) return true;
+    // A result comes up in the middle of play, so a jump meant for the car must not close it.
+    const result = this.screen === 'results' || this.screen === 'pack';
+    if (result && k === 'confirm' && performance.now() - this.opened < RESULT_GUARD) return true;
     const n = this.rows.length;
     const row = this.rows[this.index];
     if (k === 'up') this.index = (this.index + n - 1) % n;
@@ -202,7 +254,7 @@ export class Menu {
     if (k === 'confirm') { if (row.key) this.step(1); else this.choose(row); }
     if (k === 'back') {
       if (this.screen === 'pause') { this.on.sound('menuBack'); this.on.resume(); }
-      else if (this.screen === 'settings' || this.screen === 'controls') { this.on.sound('menuBack'); this.open(this.parent); }
+      else if (this.screen === 'settings' || this.screen === 'controls' || this.screen === 'training') { this.on.sound('menuBack'); this.open(this.parent); }
     }
     return true;
   }

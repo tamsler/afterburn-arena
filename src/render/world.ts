@@ -173,6 +173,8 @@ export class World {
     return r;
   }
 
+  clearBallTrail(): void { this.effects?.clearBall(); }
+
   clearEffects(): void { this.effects?.clear(); this.pulse = 0; this.flash.setRGB(0, 0, 0); }
 
   /**

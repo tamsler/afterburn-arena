@@ -13,6 +13,8 @@ export interface Settings {
   volume: number;
   crowd: number;
   muted: boolean;
+  /** Boost in free play. */
+  freeBoost: 'unlimited' | 'normal';
   mode: 1 | 2;
   difficulty: 'rookie' | 'pro' | 'ace';
 }
@@ -26,13 +28,14 @@ export const CHOICES = {
   volume: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100],
   crowd: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100],
   muted: [false, true],
+  freeBoost: ['unlimited', 'normal'],
   mode: [1, 2],
   difficulty: ['rookie', 'pro', 'ace'],
 } as const;
 
 export const DEFAULTS: Settings = {
   quality: 'high', shake: true, fov: 100, distance: 3.2, minutes: 5, volume: 70, crowd: 60, muted: false,
-  mode: 1, difficulty: 'rookie',
+  freeBoost: 'unlimited', mode: 1, difficulty: 'rookie',
 };
 
 const KEY = 'afterburn-arena:settings';

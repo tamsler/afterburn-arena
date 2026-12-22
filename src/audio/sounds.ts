@@ -18,7 +18,7 @@ export interface Stage {
 export const LEVEL: Record<SoundName, number> = {
   jump: 0.3, jump2: 0.32, dodge: 0.55, land: 0.5, bump: 0.6, padSmall: 0.2, padLarge: 0.3, demo: 0.95,
   respawn: 0.3, supersonic: 0.45, hit: 0.95, bounce: 0.5, count: 0.42, go: 0.5, explosion: 0.75, horn: 0.85,
-  overtime: 0.7, tick: 0.18, win: 0.7, loss: 0.6, menuMove: 0.1, menuChange: 0.14, menuPick: 0.2, menuBack: 0.16,
+  overtime: 0.7, tick: 0.18, win: 0.7, loss: 0.6, made: 0.32, missed: 0.34, menuMove: 0.1, menuChange: 0.14, menuPick: 0.2, menuBack: 0.16,
 };
 
 interface Shape { time: number; level?: number; attack?: number; delay?: number }
@@ -153,6 +153,9 @@ const RECIPE: Record<SoundName, (b: Builder) => void> = {
   tick: (b) => { b.tone('square', 1050, 1050, { time: 0.05, level: 0.7, attack: 0.001 }); },
   win: (b) => { [[261.6, 392], [329.6, 493.9], [392, 587.3]].forEach((n, i) => b.brass(n, { time: 0.24, delay: i * 0.2 })); b.brass([523.3, 659.3, 784], { time: 1.2, delay: 0.6 }); },
   loss: (b) => { [[392, 466.2], [349.2, 415.3], [311.1, 370]].forEach((n, i) => b.brass(n, { time: 0.32, delay: i * 0.28 })); b.brass([196, 233.1, 293.7], { time: 1.1, delay: 0.84 }); },
+  // The same key as the goal horn, since the two are often heard together.
+  made: (b) => { [932.3, 1174.7, 1396.9].forEach((hz, i) => b.tone('triangle', hz, hz, { time: 0.4 - i * 0.05, level: 0.5, delay: i * 0.08 })); },
+  missed: (b) => { b.tone('triangle', 330, 311, { time: 0.18, level: 0.7 }).tone('triangle', 233, 208, { time: 0.34, level: 0.8, delay: 0.16 }); },
   menuMove: (b) => { b.tone('sine', 620, 620, { time: 0.05 }); },
   menuChange: (b) => { b.tone('triangle', 520, 700, { time: 0.07 }); },
   menuPick: (b) => { b.tone('triangle', 520, 520, { time: 0.08 }).tone('triangle', 784, 784, { time: 0.14, delay: 0.05 }); },

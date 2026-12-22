@@ -1,6 +1,6 @@
 # Afterburn Arena
 
-Car soccer in the browser. Play 1v1 or 2v2 with bots: boost, dodge, fly, drive on the walls, and put the ball in the other goal. Everything runs on your computer; there is no server.
+Car soccer in the browser. Play 1v1 or 2v2 with bots: boost, dodge, fly, drive on the walls, and put the ball in the other goal. Practice alone in free play, or work on shooting, aerials and saves in training. Everything runs on your computer; there is no server.
 
 **[Play it in your browser](https://tamsler.github.io/afterburn-arena/)** (desktop, with a keyboard or gamepad)
 
@@ -30,8 +30,15 @@ Open the address it prints (usually http://localhost:5173). Use a desktop browse
 | Ball camera | L | Y |
 | Sound on or off | M | View |
 | Pause | Esc or P | Menu |
+| Practice: reset, or restart a shot | R | D-pad down |
+| Practice: bring the ball, or skip a shot | F | D-pad up |
 
 If your car lands on its roof, press jump to flip it over.
+
+## Practice
+
+- **Free play:** you and the ball, with no clock or score. Boost is unlimited unless you change it in the pause menu.
+- **Training:** three packs of 8 shots. A shot starts when you move, and repeats until you make it or skip it. Only shots made on the first try count toward the result.
 
 ## Test and build
 
@@ -52,6 +59,7 @@ Every push to `main` runs the tests, builds the game and publishes it to GitHub 
 |---|---|
 | `src/sim` | The game itself: arena shape, ball, cars, contacts, match rules. All tuning numbers are in `constants.ts`. |
 | `src/bots` | Computer players. They read the match state and return the same controls a person would. Difficulty levels are in `skill.ts`. |
+| `src/practice` | Rules of free play and training. The shots are plain numbers in `shots.ts`. |
 | `src/input` | Keyboard and gamepad. |
 | `src/replay` | Recording and playing back goals. |
 | `src/render` | Three.js scene, effects and cameras. |
@@ -59,7 +67,7 @@ Every push to `main` runs the tests, builds the game and publishes it to GitHub 
 | `src/ui` | Menus and in-match display. |
 | `openspec` | Specs and change plans. |
 
-`src/sim` and `src/bots` do not use the browser or Three.js, so they can also run on a server. A test enforces this.
+`src/sim`, `src/bots` and `src/practice` do not use the browser or Three.js, so they can also run on a server. A test enforces this.
 
 To hear each sound on its own, run `pnpm dev` and open `/dev/`.
 

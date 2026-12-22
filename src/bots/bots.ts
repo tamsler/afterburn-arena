@@ -72,6 +72,7 @@ export class Bots {
 
   /** Fill in the controls for every bot. Other entries of `inputs` are left alone. */
   update(m: MatchState, inputs: ControlInput[]): void {
+    if (!this.bots.length) return;
     if (m.phase !== 'play' && m.phase !== 'goal') {
       for (const b of this.bots) {
         inputs[b.id] = neutralInput();

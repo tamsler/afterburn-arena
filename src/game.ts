@@ -1,8 +1,13 @@
 import { clockTicks } from './audio/mix';
 import { Sound, type Scene } from './audio/sound';
+import { loadBests, recordBest } from './bests';
 import { Bots } from './bots/bots';
 import { Input, type MenuKey } from './input/input';
 import { FixedLoop } from './loop';
+import { FreePlay } from './practice/free';
+import type { AnyEvent, Practice } from './practice/practice';
+import type { PackId } from './practice/shots';
+import { Training } from './practice/training';
 import { ChaseCamera, OrbitCamera, ReplayCamera, type CameraPose } from './render/camera';
 import { TEAM_CSS } from './render/palette';
 import { World } from './render/world';
@@ -12,8 +17,8 @@ import { saveSettings, type Settings } from './settings';
 import { DT } from './sim/constants';
 import { smoothstep } from './sim/math';
 import { createMatch, endReplay, stepMatch } from './sim/match';
-import { neutralInput, other, type ControlInput, type MatchState, type SimEvent } from './sim/types';
-import { Hud } from './ui/hud';
+import { neutralInput, other, type ControlInput, type MatchState } from './sim/types';
+import { Hud, type Kind } from './ui/hud';
 import { Menu } from './ui/menu';
 
 const PLAYER = 0;
@@ -22,7 +27,10 @@ const NOWHERE: CameraPose = { pos: { x: 0, y: 5, z: 0 }, look: { x: 0, y: 5, z: 
 const BOT_NAMES = ['Rivet', 'Comet', 'Sprocket', 'Nova', 'Dynamo', 'Gasket', 'Pixel', 'Torque', 'Ember', 'Zigzag', 'Mango', 'Static'];
 
 export class Game {
-  mode: 'menu' | 'match' = 'menu';
+  mode: 'menu' | 'match' | 'practice' = 'menu';
+  /** Free play or training, when the mode is `practice`. */
+  practice: Practice | null = null;
+  private readonly bests = loadBests();
   match!: MatchState;
   paused = false;
   playback: Playback | null = null;
@@ -52,20 +60,24 @@ export class Game {
     this.world = new World(canvas, settings.quality);
     this.sound = new Sound(settings);
     this.hud = new Hud(hud);
-    this.menu = new Menu(menu, settings, {
+    this.menu = new Menu(menu, settings, this.bests, {
       play: () => this.start(),
+      free: () => this.startPractice('free'),
+      train: (pack) => this.startPractice(pack),
+      packs: () => { this.toMenu(); this.menu.open('training'); },
       resume: () => this.resume(),
-      restart: () => this.start(),
+      restart: () => { if (this.practice instanceof Training) this.startPractice(this.practice.pack.id); else this.start(); },
       quit: () => this.toMenu(),
-      change: (s, key) => { saveSettings(s); this.world.setQuality(s.quality); this.sound.changed(key); },
+      change: (s, key) => { saveSettings(s); this.world.setQuality(s.quality); this.sound.changed(key); this.setFreeBoost(); },
       sound: (name) => this.sound.menu(name),
     });
     this.input = new Input({
-      camera: () => { if (this.mode === 'match') this.chase.ballCam = !this.chase.ballCam; },
+      camera: () => { if (this.mode !== 'menu') this.chase.ballCam = !this.chase.ballCam; },
       pause: () => this.pause(),
       mute: () => this.toggleMute(),
+      practice: (which) => this.practiceControl(which),
       padPress: () => this.sound.unlock(),
-      menu: (key: MenuKey) => this.menu.key(key),
+      menu: (key: MenuKey, repeat) => this.menu.key(key, repeat),
       device: (d) => { this.hud.setDevice(d); this.menu.setDevice(d); },
       blur: () => this.pause(),
       skip: () => { if (this.playback) this.finishReplay(); },
@@ -78,6 +90,7 @@ export class Game {
   /** Bots play each other behind the menu. */
   private toMenu(): void {
     this.mode = 'menu';
+    this.practice = null;
     this.setup(createMatch({ teamSize: 2, seed: Math.floor(Math.random() * 1e9), duration: 3600 }), true);
     this.hud.show(false);
     this.menu.open('main');
@@ -86,11 +99,30 @@ export class Game {
   private start(): void {
     const { mode, minutes } = this.settings;
     this.mode = 'match';
+    this.practice = null;
     this.setup(createMatch({
       teamSize: mode, duration: minutes * 60, replays: true, seed: Math.floor(Math.random() * 1e9),
     }), false);
+    this.enter('match');
+  }
+
+  private startPractice(what: 'free' | PackId): void {
+    this.mode = 'practice';
+    this.practice = what === 'free' ? new FreePlay(true) : new Training(what);
+    this.setFreeBoost();
+    this.setup(this.practice.match, false);
+    this.enter(what === 'free' ? 'free' : 'training');
+  }
+
+  private setFreeBoost(): void {
+    if (this.practice instanceof FreePlay) this.practice.setUnlimited(this.settings.freeBoost === 'unlimited');
+  }
+
+  /** Hand the screen and the controls over to the player. */
+  private enter(kind: Kind): void {
+    this.menu.kind = kind;
     this.menu.close();
-    this.hud.start(this.match, this.names, PLAYER);
+    this.hud.start(this.match, this.names, PLAYER, kind);
     this.hud.show(true);
     this.remindSound();
     this.chase.ballCam = true;
@@ -121,7 +153,8 @@ export class Game {
   }
 
   private pause(): void {
-    if (this.mode !== 'match' || this.paused || this.match.phase === 'over') return;
+    // A result on screen is a menu already.
+    if (this.mode === 'menu' || this.paused || this.menu.screen) return;
     this.paused = true;
     this.menu.open('pause');
   }
@@ -136,7 +169,14 @@ export class Game {
     this.settings.muted = !this.settings.muted;
     saveSettings(this.settings);
     this.sound.changed('muted');
-    if (this.mode === 'match') this.hud.note(this.settings.muted ? 'Sound off' : 'Sound on', null);
+    if (this.mode !== 'menu') this.hud.note(this.settings.muted ? 'Sound off' : 'Sound on', null);
+  }
+
+  private practiceControl(which: 'primary' | 'secondary'): void {
+    if (!this.practice || this.paused || this.menu.screen) return;
+    const events = this.practice[which]();
+    this.next = takeFrame(this.match, this.time);
+    for (const e of events) this.react(e);
   }
 
   /** The browser is holding sound back, and a gamepad alone may not release it. */
@@ -148,7 +188,7 @@ export class Game {
   private remindSound(): void {
     // Give the browser a moment, because sound that was just allowed takes a little time to start.
     setTimeout(() => {
-      if (this.mode === 'match' && this.soundWaits) this.hud.note('Press a key or click to turn on sound', null);
+      if (this.mode !== 'menu' && this.soundWaits) this.hud.note('Press a key or click to turn on sound', null);
     }, 600);
   }
 
@@ -158,7 +198,8 @@ export class Game {
     return {
       frame, ear: pose, rate, dt, player: PLAYER,
       show: this.playback ? 'replay' : this.mode === 'menu' ? 'menu' : 'live',
-      still: !this.playback && (phase === 'overtime' || phase === 'over'),
+      still: !this.playback && (phase === 'overtime' || phase === 'over' || this.menu.screen === 'pack'),
+      practice: this.practice !== null,
     };
   }
 
@@ -189,12 +230,21 @@ export class Game {
     this.slow = Math.max(0, this.slow - elapsed);
     const rate = 1 - 0.72 * smoothstep(0, 0.5, this.slow);
     const dt = elapsed * rate;
-    const events: SimEvent[] = [];
+    const events: AnyEvent[] = [];
     const blend = this.loop.advance(dt, () => {
       this.bots.update(this.match, this.inputs);
-      if (this.mode === 'match') this.inputs[PLAYER] = this.input.step();
-      const ev = stepMatch(this.match, this.inputs);
+      if (this.mode !== 'menu') this.inputs[PLAYER] = this.input.step();
       this.time += DT;
+      if (this.practice) {
+        const ev = this.practice.step(this.inputs[PLAYER]);
+        this.prev = this.next;
+        this.next = takeFrame(this.match, this.time);
+        // Whatever was moved by hand must not be drawn on its way there.
+        if (ev.some((e) => e.type === 'reset' || e.type === 'ball')) this.prev = this.next;
+        events.push(...ev);
+        return;
+      }
+      const ev = stepMatch(this.match, this.inputs);
       this.prev = this.next;
       this.next = takeFrame(this.match, this.time);
       if (this.mode === 'match') this.recorder.record(this.time, ev, () => this.next);
@@ -209,10 +259,11 @@ export class Game {
     if (this.mode === 'match' && phase === 'play' && !overtime && clockTicks(this.clock, clock)) this.sound.tick();
     this.clock = clock;
     const me = frame.cars[PLAYER];
-    const inMatch = this.mode === 'match';
+    const inMatch = this.mode !== 'menu';
     const speed = inMatch ? smoothstep(17, 23, Math.hypot(me.vel.x, me.vel.y, me.vel.z)) : 0;
     this.world.render(frame, dt, pose, speed, inMatch && me.demolished ? 1 : 0);
     if (inMatch) this.hud.update(this.match, frame, PLAYER, (p) => this.world.project(p), this.chase.ballCam, elapsed);
+    if (this.practice instanceof Training) this.hud.drill(this.practice);
   }
 
   private lastFrame: Frame | null = null;
@@ -232,8 +283,21 @@ export class Game {
   }
 
   /** Show what just happened: effects, camera and messages. */
-  private react(e: SimEvent, rate = 1): void {
+  private react(e: AnyEvent, rate = 1): void {
     const { hud, match: m, names } = this;
+    switch (e.type) {
+      case 'reset':
+        this.world.clearEffects();
+        this.chase.snap();
+        this.sound.cut();
+        hud.hideCall();
+        this.prev = this.next;
+        this.slow = 0;
+        return;
+      case 'ball': this.world.clearBallTrail(); this.prev = this.next; return;
+      case 'made': case 'missed': this.showTry(e); return;
+      case 'finished': this.finishPack(); return;
+    }
     const { shake } = this.world.event(e, this.next);
     if (e.type === 'kickoff') { this.world.clearEffects(); this.chase.snap(); this.prev = this.next; }
     if (this.mode === 'menu') return;
@@ -248,7 +312,7 @@ export class Game {
       case 'count': hud.count(String(e.n)); break;
       case 'go': hud.count('GO'); break;
       case 'respawn': if (e.car === PLAYER) this.chase.snap(); break;
-      case 'save': hud.note(`${names[e.car]}: save`, m.cars[e.car].team); break;
+      case 'save': if (!this.practice) hud.note(`${names[e.car]}: save`, m.cars[e.car].team); break;
       case 'demo': {
         const by = m.cars[e.by].team;
         hud.note(`${names[e.by]} demolished ${e.car === PLAYER ? 'you' : names[e.car]}`, by);
@@ -258,6 +322,11 @@ export class Game {
       case 'goal': {
         const { team, scorer, ownGoal, speed } = e.info;
         this.slow = 0.75;
+        if (this.practice) {
+          // In training the result of the try says it all.
+          if (this.practice instanceof FreePlay) hud.call('Goal', `${Math.round(speed * 3.6)} km/h`, TEAM_CSS[team], 1.6);
+          break;
+        }
         const who = ownGoal ? `Own goal by the ${other(team) === 0 ? 'blue' : 'orange'} team`
           : scorer === null ? '' : scorer === PLAYER ? 'You scored' : `${names[scorer]} scored`;
         hud.call('Goal', `${who}${who ? ', ' : ''}${Math.round(speed * 3.6)} km/h`, TEAM_CSS[team], 2.6);
@@ -270,6 +339,19 @@ export class Game {
         this.menu.showResults(m, names, PLAYER);
         break;
     }
+  }
+
+  private showTry(e: { type: 'made'; first: boolean } | { type: 'missed' }): void {
+    const { kind } = (this.practice as Training).pack;
+    this.sound.result(e.type === 'made');
+    if (e.type === 'missed') this.hud.call('Missed', 'Try again', '#8fa3cc', 1.2);
+    else this.hud.call(kind === 'save' ? 'Saved' : 'Goal', e.first ? 'On the first try' : '', TEAM_CSS[0], 1.2);
+  }
+
+  private finishPack(): void {
+    const t = this.practice as Training;
+    this.hud.show(false);
+    this.menu.showPack(t, recordBest(this.bests, t.pack.id, t.score));
   }
 
   private beginReplay(): void {

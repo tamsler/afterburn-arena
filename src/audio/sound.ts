@@ -22,6 +22,8 @@ export interface Scene {
   /** The match has stopped moving, so cars no longer make noise. */
   still: boolean;
   player: number;
+  /** In practice the stands are quieter. */
+  practice: boolean;
 }
 
 interface Shot { out: GainNode; sources: AudioScheduledSourceNode[] }
@@ -104,6 +106,11 @@ export class Sound {
     if (this.running) this.shoot({ name: 'tick', strength: 1, pos: null, car: null }, CENTER, 1, this.rig!.chain.arena);
   }
 
+  /** A training shot was made or missed. */
+  result(made: boolean): void {
+    if (this.running) this.shoot({ name: made ? 'made' : 'missed', strength: 1, pos: null, car: null }, CENTER, 1, this.rig!.chain.arena);
+  }
+
   event(e: SimEvent, scene: Pick<Scene, 'frame' | 'ear' | 'rate' | 'show' | 'player'>): void {
     if (!this.running || scene.show === 'menu') return;
     const { frame, ear, rate, show, player } = scene;
@@ -159,10 +166,10 @@ export class Sound {
   update(scene: Scene): void {
     if (!this.rig || !this.running) return;
     const { ctx, chain, noise, crowd } = this.rig;
-    const { frame, ear, rate, dt, show, still, player } = scene;
+    const { frame, ear, rate, dt, show, still, player, practice } = scene;
     const inMenu = show === 'menu';
     chain.arenaGate.to(inMenu ? 0 : 1, 0.04);
-    chain.crowdGate.to(inMenu ? 0.5 : 1, 0.15);
+    chain.crowdGate.to(inMenu || practice ? 0.5 : 1, 0.15);
     crowd.update(inMenu ? 0 : crowdThreat(frame.ball), dt);
 
     while (this.cars.length < frame.cars.length) this.cars.push(new CarVoice(ctx, chain.arena, noise, this.cars.length));

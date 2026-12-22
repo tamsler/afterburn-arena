@@ -27,6 +27,19 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #02030a; }
 .clock.over { color: #ffd76a; }
 @keyframes beat { 0% { transform: scale(1.14); } 40%, 100% { transform: scale(1); } }
 
+/* Practice */
+[data-kind="free"] .score, [data-kind="training"] .score { display: none; }
+.drill { position: absolute; top: 18px; left: 50%; transform: translateX(-50%); display: none; text-align: center; white-space: nowrap; }
+[data-kind="training"] .drill { display: block; }
+.drill .line { display: flex; align-items: center; gap: 22px; height: 52px; padding: 0 24px; font-size: 24px; font-weight: 600; background: rgba(5, 8, 18, 0.88); border-bottom: 4px solid var(--blue); }
+.drill .time { min-width: 56px; font-size: 30px; text-align: right; font-variant-numeric: tabular-nums; }
+.drill .time.urgent { color: #ff5a5a; }
+.drill p { margin: 8px 0 0; font-size: 19px; font-weight: 600; text-shadow: 0 1px 8px #000, 0 0 3px #000; }
+.prompts { position: absolute; left: 34px; bottom: 34px; display: none; align-items: center; gap: 9px; font-size: 18px; font-weight: 600; text-shadow: 0 1px 6px #000; }
+[data-kind="free"] .prompts, [data-kind="training"] .prompts { display: flex; }
+.prompts kbd { padding: 3px 10px 4px; font: inherit; background: rgba(5, 8, 18, 0.88); border: 1px solid rgba(140, 170, 230, 0.4); border-radius: 4px; }
+.prompts span { margin-right: 14px; }
+
 /* Boost gauge */
 .gauge { position: absolute; right: 30px; bottom: 26px; width: 172px; height: 172px; }
 .gauge svg { width: 100%; height: 100%; transform: rotate(135deg); overflow: visible; }
@@ -77,9 +90,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #02030a; }
 
 /* Menus */
 #menu { display: grid; align-items: center; padding: 4vh clamp(20px, 6vw, 110px); overflow: auto; background: linear-gradient(90deg, rgba(3, 5, 14, 0.9), rgba(3, 5, 14, 0.55) 42%, rgba(3, 5, 14, 0) 72%); }
-#menu[data-screen="pause"], #menu[data-screen="results"] { background: rgba(3, 5, 14, 0.66); }
+#menu[data-screen="pause"], #menu[data-screen="results"], #menu[data-screen="pack"] { background: rgba(3, 5, 14, 0.66); }
 .panel { width: min(100%, 470px); }
-[data-screen="controls"] .panel, [data-screen="results"] .panel { width: min(100%, 720px); }
+[data-screen="controls"] .panel, [data-screen="results"] .panel, [data-screen="pack"] .panel { width: min(100%, 720px); }
 #menu h1 { margin: 0 0 34px; font-family: var(--display); font-size: clamp(64px, 9vw, 118px); line-height: 0.82; font-weight: 800; font-style: italic; }
 #menu h1 span, #menu h1 em { display: block; }
 #menu h1 span { color: #fff; text-shadow: 0 0 34px rgba(58, 160, 255, 0.85); }
@@ -91,6 +104,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #02030a; }
 .rows > button, .choice { min-height: 54px; padding: 0 20px; display: flex; align-items: center; font-family: inherit; font-size: 20px; font-weight: 600; line-height: 1; color: var(--ink); text-align: left; background: var(--panel); border: 2px solid rgba(140, 170, 230, 0.18); border-radius: 6px; cursor: pointer; transition: transform 0.12s, border-color 0.12s, background 0.12s; }
 .rows > button.primary { min-height: 68px; font-size: 27px; color: #fff; background: linear-gradient(90deg, #1767c9, #6b3a86 58%, #c9501a); }
 .rows > .focus { transform: translateX(10px); border-color: #fff; background-color: rgba(26, 38, 74, 0.92); }
+.rows > button small { margin-left: auto; font-size: 16px; font-weight: 500; color: var(--dim); }
 .choice { gap: 6px; }
 .choice > span { flex: 1; }
 .choice output { min-width: 88px; text-align: center; font-weight: 700; }
@@ -109,6 +123,12 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #02030a; }
 #menu tbody tr[class] th { border-left: 5px solid var(--team); }
 #menu tr.me { background: rgba(140, 170, 230, 0.13); }
 #menu tr.me th { font-weight: 700; }
+.shots { margin: 0 0 22px; padding: 6px 0; list-style: none; columns: 2; column-gap: 0; font-size: 17px; background: var(--panel); }
+.shots li { display: flex; justify-content: space-between; padding: 8px 18px; break-inside: avoid; }
+.shots li span { color: var(--dim); }
+.shots li.made span { color: #7fe3a1; font-weight: 700; }
+.outcome { margin: 0 0 18px; font-size: 22px; font-weight: 600; }
+.outcome b { color: #ffd76a; }
 .final { display: flex; align-items: center; gap: 22px; margin: 0 0 20px; }
 .final b { min-width: 86px; padding: 4px 0 8px; text-align: center; font-family: var(--display); font-size: 58px; line-height: 1; color: #fff; background: color-mix(in srgb, var(--team) 80%, #000); }
 .final span { color: var(--dim); }

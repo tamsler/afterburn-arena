@@ -61,6 +61,9 @@ export class Effects {
   }
 
   /** Drop everything on screen, for a kickoff or the start of a replay. */
+  /** The ball was moved by hand, so its trail must not stretch to the new place. */
+  clearBall(): void { this.ballTrail.clear(); }
+
   clear(): void {
     this.particles.clear();
     for (const r of [...this.boostTrails.flat(), ...this.wheelTrails.flat(), this.ballTrail]) r.clear();

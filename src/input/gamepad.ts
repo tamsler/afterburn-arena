@@ -4,6 +4,8 @@ import type { ControlInput } from '../sim/types';
 export const PAD = {
   jump: 0, boost: 1, slide: 2, camera: 3, rollLeft: 4, rollRight: 5, brake: 6, throttle: 7,
   mute: 8, pause: 9, up: 12, down: 13, left: 14, right: 15,
+  // The D-pad again, under names that the stick does not share.
+  primary: 13, secondary: 12,
 } as const;
 
 export type PadAction = keyof typeof PAD;

@@ -16,9 +16,9 @@ const KICKOFFS: [number, number][] = [[-19, -26], [19, -26], [-3.5, -38], [3.5, 
 const RESPAWNS: [number, number][] = [[-24, -40], [24, -40], [-28, -34], [28, -34]];
 
 export function createMatch(config: Partial<MatchConfig> = {}): MatchState {
-  const full: MatchConfig = { teamSize: 1, duration: MATCH.duration, replays: false, seed: 1, ...config };
+  const full: MatchConfig = { teamSize: 1, duration: MATCH.duration, replays: false, seed: 1, practice: false, unlimitedBoost: false, ...config };
   const cars: CarState[] = [];
-  for (const team of [0, 1] as Team[]) {
+  for (const team of (full.practice ? [0] : [0, 1]) as Team[]) {
     for (let i = 0; i < full.teamSize; i++) cars.push(createCar(cars.length, team));
   }
   const m: MatchState = {
@@ -28,6 +28,7 @@ export function createMatch(config: Partial<MatchConfig> = {}): MatchState {
     lastTouch: [null, null], lastTouchTeam: null, threat: null, shooter: null, lastGoal: null, winner: null,
   };
   setKickoff(m);
+  if (full.practice) { m.phase = 'play'; m.timer = 0; }
   return m;
 }
 
@@ -101,6 +102,8 @@ function scoreGoal(m: MatchState, conceding: Team, events: SimEvent[]): void {
   m.ball.spin = v3();
   m.phase = 'goal';
   m.timer = MATCH.celebration;
+  // Being thrown across the arena after every goal would get in the way of trying again.
+  if (m.config.practice) return;
   for (const c of m.cars) {
     const d = dist(c.pos, pos);
     if (c.demolished || d > MATCH.goalBlastRadius) continue;
@@ -181,6 +184,7 @@ function simulate(m: MatchState, inputs: ControlInput[], events: SimEvent[]): vo
       continue;
     }
     updateCar(c, inputs[c.id] ?? IDLE, events);
+    if (m.config.unlimitedBoost) c.boost = BOOST.max;
     carArena(c);
   }
   for (let i = 0; i < m.cars.length; i++) {
@@ -208,6 +212,7 @@ function simulate(m: MatchState, inputs: ControlInput[], events: SimEvent[]): vo
   const conceding = ballInGoal(m.ball);
   if (m.phase !== 'play') return;
   if (conceding !== null) { scoreGoal(m, conceding, events); return; }
+  if (m.config.practice) return;
   if (m.overtime) { m.clock += DT; return; }
   m.clock = Math.max(0, m.clock - DT);
   if (m.clock <= 0 && m.ball.pos.y < BALL.radius + 0.05) endRegulation(m, events);
@@ -234,6 +239,7 @@ export function stepMatch(m: MatchState, inputs: ControlInput[]): SimEvent[] {
       break;
     case 'goal':
       simulate(m, inputs, events);
+      if (m.config.practice) break;
       m.timer -= DT;
       if (m.timer <= 0) {
         if (m.config.replays && !m.overtime) { m.phase = 'replay'; events.push({ type: 'replay' }); }

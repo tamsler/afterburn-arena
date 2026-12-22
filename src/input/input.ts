@@ -10,10 +10,12 @@ export interface InputHandlers {
   camera(): void;
   pause(): void;
   mute(): void;
+  /** One of the two practice controls. */
+  practice(which: 'primary' | 'secondary'): void;
   /** A gamepad button was pressed, which some browsers accept as permission to play sound. */
   padPress(): void;
   /** Return true if a menu used the key. */
-  menu(key: MenuKey): boolean;
+  menu(key: MenuKey, repeat?: boolean): boolean;
   device(device: Device): void;
   /** The window lost focus or was hidden. */
   blur(): void;
@@ -78,7 +80,7 @@ export class Input {
     const menuKey = MENU_KEYS[e.code];
     if (!menuKey && !this.keyboard.uses(e.code)) return;
     this.use('keyboard');
-    if (menuKey && this.on.menu(menuKey)) { e.preventDefault(); return; }
+    if (menuKey && this.on.menu(menuKey, e.repeat)) { e.preventDefault(); return; }
     e.preventDefault();
     if (e.code === 'Enter' && !e.repeat) this.on.skip();
     const action = this.keyboard.press(e.code, e.repeat);
@@ -90,6 +92,7 @@ export class Input {
     if (action === 'camera') this.on.camera();
     if (action === 'pause') this.on.pause();
     if (action === 'mute') this.on.mute();
+    if (action === 'primary' || action === 'secondary') this.on.practice(action);
   }
 
   /** Read the devices. Call once per frame, before stepping the simulation. */
@@ -104,6 +107,7 @@ export class Input {
       for (const action of fresh) {
         if (action === 'pause') { this.on.pause(); continue; }
         if (action === 'mute') { this.on.mute(); continue; }
+        if (action === 'primary' || action === 'secondary') { this.on.practice(action); continue; }
         const key = MENU_PAD[action];
         if (key && this.on.menu(key)) continue;
         if (action === 'jump') { this.jump.press(); this.on.skip(); }

@@ -2,6 +2,10 @@ import type { MatchState } from '../sim/types';
 import type { Vec3 } from '../sim/math';
 import type { Frame } from '../replay/frame';
 import type { Device } from '../input/input';
+import type { Training } from '../practice/training';
+
+/** What is being played, which decides what is shown. */
+export type Kind = 'match' | 'free' | 'training';
 
 type Project = (p: Vec3) => { x: number; y: number; front: boolean; distance: number };
 
@@ -12,6 +16,10 @@ const html = /* html */ `
     <div class="team blue"><span data-id="blue">0</span></div>
     <div class="clock" data-id="clock">5:00</div>
     <div class="team orange"><span data-id="orange">0</span></div>
+  </div>
+  <div class="drill">
+    <div class="line"><b data-id="pack"></b><span data-id="shot"></span><b class="time" data-id="time"></b></div>
+    <p data-id="drillNote"></p>
   </div>
   <div class="tags" data-id="tags"></div>
   <div class="arrow" data-id="arrow"><svg viewBox="0 0 40 40"><path d="M20 3 L34 32 L20 25 L6 32 Z"/></svg></div>
@@ -24,6 +32,7 @@ const html = /* html */ `
     <div class="label" data-id="speed">Boost</div>
   </div>
   <div class="cam" data-id="cam"></div>
+  <div class="prompts"><kbd data-id="key1"></kbd><span data-id="does1"></span><kbd data-id="key2"></kbd><span data-id="does2"></span></div>
   <div class="feed" data-id="feed" aria-live="polite"></div>
   <div class="call" data-id="call" aria-live="assertive"><div data-id="title"></div><p data-id="sub"></p></div>
   <div class="count" data-id="count"></div>
@@ -65,7 +74,10 @@ export class Hud {
     this.el[id].classList.toggle(name, on);
   }
 
-  start(m: MatchState, names: string[], player: number): void {
+  start(m: MatchState, names: string[], player: number, kind: Kind): void {
+    this.root.dataset.kind = kind;
+    this.text('does1', kind === 'training' ? 'Restart' : 'Reset');
+    this.text('does2', kind === 'training' ? 'Skip' : 'Bring the ball');
     this.el.tags.replaceChildren();
     this.tags = m.cars.filter((c) => c.id !== player).map((c) => {
       const el = document.createElement('div');
@@ -98,6 +110,9 @@ export class Hud {
     this.toggle('gauge', 'active', me.boosting);
     this.toggle('gauge', 'super', me.supersonic);
     this.text('speed', me.supersonic ? 'Supersonic' : 'Boost');
+    const pad = this.device === 'gamepad';
+    this.text('key1', pad ? 'D-pad down' : 'R');
+    this.text('key2', pad ? 'D-pad up' : 'F');
     this.text('cam', `${this.device === 'gamepad' ? 'Y' : 'L'}  ${ballCam ? 'Ball cam' : 'Car cam'}`);
 
     const waiting = m.cars[player].demolished && m.phase === 'play';
@@ -113,6 +128,16 @@ export class Hud {
     this.pointToBall(frame, project);
 
     if (this.callTimer > 0) { this.callTimer -= dt; if (this.callTimer <= 0) this.hideCall(); }
+  }
+
+  /** Where the player is in a training pack. */
+  drill(t: Training): void {
+    const total = t.pack.shots.length;
+    this.text('pack', t.pack.name);
+    this.text('shot', `Shot ${Math.min(t.index + 1, total)} of ${total}: ${t.shot.name}`);
+    this.text('time', t.time > 0 ? t.time.toFixed(1) : '0.0');
+    this.toggle('time', 'urgent', t.state === 'running' && t.time < 2);
+    this.text('drillNote', `${t.score} made on the first try${t.state === 'waiting' ? '. Starts when you move.' : ''}`);
   }
 
   /** Put an arrow at the edge of the screen when the ball is out of view. */

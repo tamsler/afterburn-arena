@@ -13,11 +13,11 @@ Use pnpm, not npm or yarn.
 
 ## Rules the code depends on
 
-- `src/sim` and `src/bots` must run without a browser and give the same result for the same seed. No DOM, Three.js, `Math.random` or clock there. Use `nextRandom`. `tests/purity.test.ts` enforces this.
+- `src/sim`, `src/bots` and `src/practice` must run without a browser and give the same result for the same seed. No DOM, Three.js, `Math.random` or clock there. Use `nextRandom`. `tests/purity.test.ts` enforces this.
 - The simulation runs in fixed steps of 1/120 second. Drawing blends the last two steps, so anything moved by hand must set both `prev` and `next` in `src/game.ts`.
 - The simulation reports what happened as `SimEvent`s. Effects, sound, camera and messages react to those events. Do not call them from the simulation.
 - Units are meters, seconds and radians. Y is up. Blue attacks +Z, and when looking along +Z, right is -X.
-- Physics numbers belong in `src/sim/constants.ts`, bot levels in `src/bots/skill.ts`, and loudness in the level tables in `src/audio`.
+- Physics numbers belong in `src/sim/constants.ts`, bot levels in `src/bots/skill.ts`, training shots in `src/practice/shots.ts`, and loudness in the level tables in `src/audio`.
 - A new setting goes in `Settings`, `CHOICES` and `DEFAULTS` in `src/settings.ts`. Saving and checking then work without further code.
 - A new control needs both a key and a gamepad button, and a row in `CONTROLS` in `src/ui/menu.ts` and in the README.
 
@@ -25,6 +25,7 @@ Use pnpm, not npm or yarn.
 
 - Handling and bots affect each other. After changing either, run the full `pnpm test`, not only the nearest test file.
 - Tests cannot tell whether driving, the camera or a sound feels good. Ask a person to try those changes before they are published.
+- Before asking to publish a change to the game's code, have a different model, or a new session that did not write it, review the diff against the matching spec. Ask for bugs and broken requirements, not style. Check each finding before acting on it, and report what was fixed and what was left. Skip this for changes to documentation only.
 
 ## Planning features
 

@@ -13,6 +13,8 @@ export const KEYS = {
   slide: ['KeyK'],
   camera: ['KeyL'],
   mute: ['KeyM'],
+  primary: ['KeyR'],
+  secondary: ['KeyF'],
   pause: ['Escape', 'KeyP'],
 } as const;
 
