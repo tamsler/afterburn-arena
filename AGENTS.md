@@ -1,0 +1,41 @@
+# Working on Afterburn Arena
+
+Browser car soccer in TypeScript and Three.js, with no server. [README.md](README.md) has the setup, the controls and a table of what each folder does. This file covers what is easy to get wrong.
+
+## Commands
+
+Use pnpm, not npm or yarn.
+
+- `pnpm typecheck`: fastest check.
+- `pnpm test`: simulation, bots, input, replays and sound decisions, including full bot matches. About 15 seconds.
+- `pnpm test:browser`: builds the game and tests it in Chrome, which must be installed. Only one run at a time, because it uses fixed ports.
+- `BROWSERS=all pnpm test:browser`: also measures the sounds in Firefox and WebKit. Run it after changing `src/audio`.
+
+## Rules the code depends on
+
+- `src/sim` and `src/bots` must run without a browser and give the same result for the same seed. No DOM, Three.js, `Math.random` or clock there. Use `nextRandom`. `tests/purity.test.ts` enforces this.
+- The simulation runs in fixed steps of 1/120 second. Drawing blends the last two steps, so anything moved by hand must set both `prev` and `next` in `src/game.ts`.
+- The simulation reports what happened as `SimEvent`s. Effects, sound, camera and messages react to those events. Do not call them from the simulation.
+- Units are meters, seconds and radians. Y is up. Blue attacks +Z, and when looking along +Z, right is -X.
+- Physics numbers belong in `src/sim/constants.ts`, bot levels in `src/bots/skill.ts`, and loudness in the level tables in `src/audio`.
+- A new setting goes in `Settings`, `CHOICES` and `DEFAULTS` in `src/settings.ts`. Saving and checking then work without further code.
+- A new control needs both a key and a gamepad button, and a row in `CONTROLS` in `src/ui/menu.ts` and in the README.
+
+## Checking changes
+
+- Handling and bots affect each other. After changing either, run the full `pnpm test`, not only the nearest test file.
+- Tests cannot tell whether driving, the camera or a sound feels good. Ask a person to try those changes before they are published.
+
+## Planning features
+
+Features are planned with [OpenSpec](https://github.com/Fission-AI/OpenSpec) before they are built.
+
+- `openspec/specs` describes how the game behaves now. Read the matching spec before changing behavior.
+- A new feature starts as a change in `openspec/changes`, and is built only after the plan is approved.
+- Leave `openspec/changes/archive` as it is. It is history.
+
+## Publishing
+
+- Every push to `main` publishes the game. Do not push there without approval.
+- GitHub does not run the browser tests, because they need a graphics card. Run them yourself first.
+- GitHub Actions must be pinned to a full commit, with the version in a comment.
