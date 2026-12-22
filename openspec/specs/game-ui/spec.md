@@ -39,7 +39,7 @@ The player SHALL be able to pause at any time during a match and resume, restart
 - **THEN** cars, ball, clock and effects freeze until the player resumes
 
 ### Requirement: Settings
-The player SHALL be able to change graphics quality, camera shake, field of view, camera distance and match length, and the game SHALL remember these choices.
+The player SHALL be able to change graphics quality, camera shake, field of view, camera distance, match length, master volume and crowd volume, and the game SHALL remember these choices.
 
 #### Scenario: Reloading the page
 - **WHEN** the player changes a setting and reloads the page
@@ -48,6 +48,10 @@ The player SHALL be able to change graphics quality, camera shake, field of view
 #### Scenario: Storage unavailable
 - **WHEN** the browser blocks local storage
 - **THEN** the game still runs with default settings
+
+#### Scenario: Changing the volume
+- **WHEN** the player changes a volume
+- **THEN** the change is heard at once, and the lowest step is silent
 
 ### Requirement: Controls reference
 The menus SHALL show the controls for both keyboard and gamepad.
