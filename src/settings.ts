@@ -1,6 +1,9 @@
+import { ACCENTS, BLASTS, BODIES, ORIGINAL, PAINTS, TRAILS, type Look } from './looks';
+
 export type Quality = 'low' | 'medium' | 'high';
 
-export interface Settings {
+/** The look of the player's car is part of the settings. */
+export interface Settings extends Look {
   quality: Quality;
   shake: boolean;
   /** Horizontal field of view in degrees. */
@@ -19,6 +22,8 @@ export interface Settings {
   difficulty: 'rookie' | 'pro' | 'ace';
 }
 
+const ids = <T extends object>(list: T) => Object.keys(list) as (keyof T)[];
+
 export const CHOICES = {
   quality: ['low', 'medium', 'high'],
   shake: [true, false],
@@ -31,11 +36,16 @@ export const CHOICES = {
   freeBoost: ['unlimited', 'normal'],
   mode: [1, 2],
   difficulty: ['rookie', 'pro', 'ace'],
+  body: ids(BODIES),
+  paint: ids(PAINTS),
+  accent: ids(ACCENTS),
+  trail: ids(TRAILS),
+  blast: ids(BLASTS),
 } as const;
 
 export const DEFAULTS: Settings = {
   quality: 'high', shake: true, fov: 100, distance: 3.2, minutes: 5, volume: 70, crowd: 60, muted: false,
-  freeBoost: 'unlimited', mode: 1, difficulty: 'rookie',
+  freeBoost: 'unlimited', mode: 1, difficulty: 'rookie', ...ORIGINAL,
 };
 
 const KEY = 'afterburn-arena:settings';

@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import type { Chain } from '../../src/audio/mixer';
-import { alone, start, test, until } from './helpers';
+import { addPad, alone, start, tap, test, until } from './helpers';
 
 /** The parts of the sound that these tests listen in on. */
 interface Inside {
@@ -181,21 +181,6 @@ test('lets a new crowd volume be heard while the match is paused', async ({ page
 });
 
 /** A gamepad that tests can press. */
-const addPad = (page: Page) => page.addInitScript(() => {
-  const pad = {
-    connected: true, mapping: 'standard', id: 'Test pad', index: 0, axes: [0, 0, 0, 0],
-    buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0, touched: false })),
-  };
-  Object.assign(window, { setPad: (i: number, v: number) => { pad.buttons[i] = { pressed: v > 0, value: v, touched: v > 0 }; } });
-  navigator.getGamepads = () => [pad as unknown as Gamepad, null, null, null];
-});
-const tap = async (page: Page, i: number) => {
-  for (const v of [1, 0]) {
-    await page.evaluate(([n, x]) => (window as unknown as { setPad(n: number, x: number): void }).setPad(n, x), [i, v]);
-    await page.waitForTimeout(60);
-  }
-};
-
 test('makes menu sounds for keyboard, mouse and gamepad', async ({ page }) => {
   await addPad(page);
   await page.goto('/?debug');

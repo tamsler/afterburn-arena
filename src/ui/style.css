@@ -108,6 +108,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #02030a; }
 .choice { gap: 6px; }
 .choice > span { flex: 1; }
 .choice output { min-width: 88px; text-align: center; font-weight: 700; }
+[data-screen="car"] .choice output { min-width: 112px; }
 .choice button { width: 40px; height: 40px; border: 0; border-radius: 4px; background: rgba(140, 170, 230, 0.14); color: inherit; font-size: 24px; line-height: 1; cursor: pointer; }
 .choice button:hover { background: rgba(140, 170, 230, 0.32); }
 .hint { margin: 20px 2px 0; font-size: 15px; color: var(--dim); }

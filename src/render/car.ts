@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CAR } from '../sim/constants';
 import type { CarFrame } from '../replay/frame';
 import type { Team } from '../sim/types';
+import { ACCENTS, PAINTS, type Look } from '../looks';
 import { TEAM_COLOR } from './palette';
 
 /** One slice of the body: position along the car, half-widths and heights. */
@@ -36,9 +37,30 @@ function hull(slices: Slice[]): THREE.BufferGeometry {
 const slice = (z: number, sill: number, waist: number, deck: number, bottom: number, mid: number, top: number): Slice =>
   ({ z, sill, waist, deck, bottom, mid, top });
 
-/** Two original designs: "Vesper", a low wedge with a tall wing, and "Bruin", a blunt muscle car. */
-const DESIGNS = [
-  {
+/** The surfaces a part can be made of. */
+type Finish = 'paint' | 'dark' | 'glass' | 'neon' | 'lamp';
+/** An extra box: finish, width, height, length, then its place. One with x above 0 is mirrored on the other side. */
+type Part = [Finish, number, number, number, number, number, number];
+
+/** Everything that differs between bodies. Wheels, exhausts and the collision box are the same for all. */
+interface Design {
+  body: THREE.BufferGeometry;
+  cabin: THREE.BufferGeometry;
+  floor: { w: number; l: number; z: number };
+  splitter: { w: number; l: number; z: number };
+  skirt: { x: number; l: number };
+  wing: { y: number; z: number; width: number; chord: number };
+  lamps: { x: number; y: number; z: number; w: number; h: number };
+  tail: { w: number; y: number; z: number };
+  antenna: { x: number; y: number; z: number };
+  stripe?: { y: number; z: number; l: number; tilt: number };
+  scoop?: { y: number; z: number };
+  parts?: Part[];
+}
+
+const DESIGNS: Record<Look['body'], Design> = {
+  /** A low wedge with a tall wing. */
+  vesper: {
     body: hull([
       slice(-0.63, 0.24, 0.36, 0.3, -0.06, 0.03, 0.13), slice(-0.5, 0.31, 0.42, 0.34, -0.1, 0.03, 0.16),
       slice(-0.12, 0.33, 0.4, 0.31, -0.11, 0.0, 0.13), slice(0.2, 0.32, 0.39, 0.29, -0.11, -0.01, 0.09),
@@ -48,11 +70,17 @@ const DESIGNS = [
       slice(-0.44, 0.2, 0.2, 0.1, 0.13, 0.15, 0.17), slice(-0.2, 0.25, 0.25, 0.17, 0.12, 0.17, 0.26),
       slice(0.0, 0.25, 0.25, 0.16, 0.1, 0.15, 0.25), slice(0.32, 0.18, 0.18, 0.08, 0.05, 0.065, 0.08),
     ]),
+    floor: { w: 0.66, l: 1.12, z: -0.01 },
+    splitter: { w: 0.62, l: 0.12, z: 0.62 },
+    skirt: { x: 0.37, l: 0.5 },
     wing: { y: 0.33, z: -0.56, width: 0.84, chord: 0.15 },
     lamps: { x: 0.2, y: -0.045, z: 0.6, w: 0.15, h: 0.02 },
-    hood: false,
+    tail: { w: 0.56, y: 0.105, z: -0.635 },
+    antenna: { x: 0.17, y: 0.3, z: -0.36 },
+    stripe: { y: 0.076, z: 0.42, l: 0.3, tilt: 0.27 },
   },
-  {
+  /** A blunt muscle car. */
+  bruin: {
     body: hull([
       slice(-0.62, 0.3, 0.4, 0.34, -0.07, 0.04, 0.15), slice(-0.42, 0.33, 0.43, 0.36, -0.11, 0.05, 0.17),
       slice(-0.05, 0.34, 0.4, 0.34, -0.12, 0.03, 0.14), slice(0.3, 0.34, 0.42, 0.33, -0.12, 0.03, 0.125),
@@ -62,11 +90,66 @@ const DESIGNS = [
       slice(-0.42, 0.22, 0.24, 0.17, 0.14, 0.17, 0.2), slice(-0.26, 0.27, 0.27, 0.21, 0.13, 0.19, 0.29),
       slice(-0.02, 0.27, 0.27, 0.21, 0.12, 0.18, 0.29), slice(0.16, 0.24, 0.24, 0.17, 0.11, 0.12, 0.135),
     ]),
+    floor: { w: 0.66, l: 1.12, z: -0.01 },
+    splitter: { w: 0.62, l: 0.12, z: 0.62 },
+    skirt: { x: 0.37, l: 0.5 },
     wing: { y: 0.22, z: -0.6, width: 0.76, chord: 0.1 },
     lamps: { x: 0.24, y: 0.02, z: 0.615, w: 0.13, h: 0.035 },
-    hood: true,
+    tail: { w: 0.56, y: 0.105, z: -0.635 },
+    antenna: { x: 0.17, y: 0.3, z: -0.36 },
+    scoop: { y: 0.145, z: 0.34 },
   },
-];
+  /** A slim racer with a long nose between open front wheels. */
+  quill: {
+    body: hull([
+      slice(-0.63, 0.2, 0.3, 0.2, -0.06, 0.04, 0.13), slice(-0.44, 0.3, 0.41, 0.25, -0.1, 0.04, 0.17),
+      slice(-0.14, 0.32, 0.42, 0.23, -0.11, 0.0, 0.14), slice(0.12, 0.25, 0.33, 0.17, -0.11, -0.01, 0.11),
+      slice(0.38, 0.14, 0.19, 0.11, -0.1, -0.02, 0.06), slice(0.66, 0.07, 0.1, 0.05, -0.09, -0.055, -0.02),
+    ]),
+    cabin: hull([
+      slice(-0.46, 0.05, 0.06, 0.03, 0.15, 0.19, 0.24), slice(-0.2, 0.13, 0.14, 0.08, 0.13, 0.19, 0.28),
+      slice(-0.02, 0.14, 0.14, 0.08, 0.11, 0.16, 0.24), slice(0.2, 0.09, 0.09, 0.04, 0.07, 0.09, 0.11),
+    ]),
+    floor: { w: 0.7, l: 0.84, z: -0.18 },
+    splitter: { w: 0.82, l: 0.13, z: 0.61 },
+    skirt: { x: 0.37, l: 0.34 },
+    wing: { y: 0.31, z: -0.57, width: 0.8, chord: 0.17 },
+    lamps: { x: 0.33, y: -0.095, z: 0.665, w: 0.13, h: 0.02 },
+    tail: { w: 0.34, y: 0.1, z: -0.635 },
+    antenna: { x: 0.1, y: 0.25, z: -0.42 },
+    stripe: { y: 0.058, z: 0.45, l: 0.34, tilt: 0.28 },
+    parts: [
+      // Arms that carry the front wheels, and the ends of the front wing.
+      ['dark', 0.24, 0.022, 0.03, 0.24, 0.0, 0.36], ['dark', 0.24, 0.022, 0.03, 0.24, -0.05, 0.47],
+      ['paint', 0.014, 0.07, 0.15, 0.41, -0.09, 0.61],
+    ],
+  },
+  /** An upright, boxy rally car. */
+  boulder: {
+    body: hull([
+      slice(-0.63, 0.34, 0.4, 0.37, -0.07, 0.04, 0.15), slice(-0.42, 0.36, 0.43, 0.39, -0.11, 0.05, 0.16),
+      slice(0.0, 0.36, 0.42, 0.38, -0.12, 0.05, 0.15), slice(0.36, 0.36, 0.43, 0.38, -0.12, 0.05, 0.14),
+      slice(0.57, 0.35, 0.42, 0.37, -0.11, 0.04, 0.125), slice(0.63, 0.32, 0.38, 0.34, -0.1, 0.01, 0.09),
+    ]),
+    cabin: hull([
+      slice(-0.6, 0.31, 0.32, 0.27, 0.14, 0.2, 0.26), slice(-0.52, 0.33, 0.33, 0.29, 0.13, 0.2, 0.29),
+      slice(-0.04, 0.33, 0.33, 0.29, 0.13, 0.19, 0.29), slice(0.16, 0.31, 0.31, 0.27, 0.12, 0.135, 0.15),
+    ]),
+    floor: { w: 0.68, l: 1.14, z: -0.01 },
+    splitter: { w: 0.7, l: 0.08, z: 0.62 },
+    skirt: { x: 0.39, l: 0.5 },
+    wing: { y: 0.325, z: -0.6, width: 0.62, chord: 0.12 },
+    lamps: { x: 0.25, y: 0.03, z: 0.625, w: 0.12, h: 0.05 },
+    tail: { w: 0.7, y: 0.1, z: -0.64 },
+    antenna: { x: 0.2, y: 0.36, z: -0.1 },
+    scoop: { y: 0.155, z: 0.36 },
+    parts: [
+      // A painted roof on posts, and two spotlights on the hood.
+      ['paint', 0.58, 0.018, 0.5, 0, 0.302, -0.28], ['paint', 0.03, 0.18, 0.045, 0.32, 0.215, -0.28],
+      ['dark', 0.1, 0.08, 0.05, 0.14, 0.15, 0.56], ['lamp', 0.075, 0.055, 0.01, 0.14, 0.15, 0.59],
+    ],
+  },
+};
 
 const wheelGeometry = (() => {
   const tire = new THREE.CylinderGeometry(CAR.wheelRadius, CAR.wheelRadius, 0.13, 22).rotateZ(Math.PI / 2);
@@ -75,6 +158,11 @@ const wheelGeometry = (() => {
   const ring = new THREE.TorusGeometry(CAR.wheelRadius * 0.72, 0.008, 6, 26).rotateY(Math.PI / 2);
   return { tire, rim, spoke, ring };
 })();
+
+/** Shapes that all cars use, and that must outlive any one of them. */
+const SHARED = new Set<THREE.BufferGeometry>([
+  ...Object.values(DESIGNS).flatMap((d) => [d.body, d.cabin]), ...Object.values(wheelGeometry),
+]);
 
 const flameMaterial = (color: THREE.Color) => new THREE.ShaderMaterial({
   uniforms: { uColor: { value: color }, uTime: { value: 0 }, uPower: { value: 0 } },
@@ -113,18 +201,24 @@ export class CarView {
   private pitch = 0;
   private spin = 0;
   private power = 0;
+  private warm = false;
   private lastVel = new THREE.Vector3();
   /** Flame outlets in car space, for trails and particles. */
   readonly nozzles = [new THREE.Vector3(0.13, 0.03, -0.66), new THREE.Vector3(-0.13, 0.03, -0.66)];
 
-  constructor(team: Team, design: number) {
+  constructor(team: Team, look: Look) {
+    // Lights, flame and glow show the team, whatever the paint.
     const color = TEAM_COLOR[team];
-    const d = DESIGNS[design % DESIGNS.length];
+    const d = DESIGNS[look.body];
+    const shade = PAINTS[look.paint].color;
+    const accent = ACCENTS[look.accent];
+    const plain = look.accent === 'steel';
     const paint = new THREE.MeshPhysicalMaterial({
-      color: color.clone().multiplyScalar(0.7), metalness: 0.6, roughness: 0.24, clearcoat: 1, clearcoatRoughness: 0.08,
+      color: (shade === null ? color.clone() : new THREE.Color(shade)).multiplyScalar(0.7), metalness: 0.6, roughness: 0.24, clearcoat: 1, clearcoatRoughness: 0.08,
       flatShading: true, envMapIntensity: 1.5,
     });
     const dark = new THREE.MeshStandardMaterial({ color: 0x0c0f16, metalness: 0.75, roughness: 0.38, flatShading: true });
+    const wingMaterial = new THREE.MeshStandardMaterial({ color: accent.wing, metalness: plain ? 0.75 : 0.3, roughness: 0.38, flatShading: true });
     const glass = new THREE.MeshPhysicalMaterial({ color: 0x05070c, metalness: 0.2, roughness: 0.04, clearcoat: 1, flatShading: true, envMapIntensity: 2 });
     const neon = new THREE.MeshBasicMaterial({ color: color.clone().multiplyScalar(2.8) });
     const lamp = new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 3.4, 3.8) });
@@ -142,11 +236,11 @@ export class CarView {
     mesh(d.body, paint);
     mesh(d.cabin, glass);
     // Underbody, splitter and side skirts.
-    box(0.66, 0.04, 1.12, dark, 0, -0.115, -0.01);
-    box(0.62, 0.016, 0.12, dark, 0, -0.12, 0.62);
+    box(d.floor.w, 0.04, d.floor.l, dark, 0, -0.115, d.floor.z);
+    box(d.splitter.w, 0.016, d.splitter.l, dark, 0, -0.12, d.splitter.z);
     for (const sx of [-1, 1]) {
-      box(0.03, 0.05, 0.5, dark, sx * 0.37, -0.1, 0);
-      box(0.012, 0.014, 0.44, neon, sx * 0.39, -0.075, 0);
+      box(0.03, 0.05, d.skirt.l, dark, sx * d.skirt.x, -0.1, 0);
+      box(0.012, 0.014, d.skirt.l - 0.06, neon, sx * (d.skirt.x + 0.02), -0.075, 0);
       // Arches over the wheels.
       for (const z of [CAR.wheelZ, -CAR.wheelZ]) {
         const arch = mesh(new THREE.CylinderGeometry(0.215, 0.215, 0.15, 14, 1, false, 0, Math.PI), paint, sx * CAR.wheelX, -0.115, z);
@@ -159,23 +253,24 @@ export class CarView {
       box(0.018, d.wing.y - 0.12, 0.08, dark, sx * d.wing.width * 0.32, (d.wing.y + 0.12) / 2, d.wing.z);
       box(0.014, 0.09, d.wing.chord + 0.04, paint, sx * d.wing.width * 0.5, d.wing.y, d.wing.z);
     }
-    const wing = box(d.wing.width, 0.018, d.wing.chord, dark, 0, d.wing.y, d.wing.z);
+    const wing = box(d.wing.width, 0.018, d.wing.chord, wingMaterial, 0, d.wing.y, d.wing.z);
     wing.rotation.x = 0.14;
     box(d.wing.width * 0.92, 0.01, 0.012, neon, 0, d.wing.y + 0.012, d.wing.z - d.wing.chord / 2);
-    box(0.56, 0.022, 0.02, this.tail, 0, 0.105, -0.635);
-    // Center stripe, or a hood scoop.
-    if (d.hood) {
-      box(0.18, 0.05, 0.22, dark, 0, 0.145, 0.34);
-      box(0.14, 0.014, 0.012, neon, 0, 0.15, 0.455);
-    } else {
-      const strip = box(0.03, 0.008, 0.3, neon, 0, 0.076, 0.42);
-      strip.rotation.x = 0.27;
+    box(d.tail.w, 0.022, 0.02, this.tail, 0, d.tail.y, d.tail.z);
+    if (d.scoop) {
+      box(0.18, 0.05, 0.22, dark, 0, d.scoop.y, d.scoop.z);
+      box(0.14, 0.014, 0.012, neon, 0, d.scoop.y + 0.005, d.scoop.z + 0.115);
     }
-    const antenna = mesh(new THREE.CylinderGeometry(0.003, 0.004, 0.2, 4), dark, 0.17, 0.3, -0.36);
+    if (d.stripe) box(0.03, 0.008, d.stripe.l, neon, 0, d.stripe.y, d.stripe.z).rotation.x = d.stripe.tilt;
+    const finish = { paint, dark, glass, neon, lamp };
+    for (const [kind, w, h, l, x, y, z] of d.parts ?? []) {
+      for (const side of x > 0 ? [-1, 1] : [1]) box(w, h, l, finish[kind], side * x, y, z);
+    }
+    const antenna = mesh(new THREE.CylinderGeometry(0.003, 0.004, 0.2, 4), dark, d.antenna.x, d.antenna.y, d.antenna.z);
     antenna.rotation.x = -0.35;
 
     const tireMaterial = new THREE.MeshStandardMaterial({ color: 0x090a0d, roughness: 0.85 });
-    const rimMaterial = new THREE.MeshStandardMaterial({ color: 0x8a93a3, metalness: 1, roughness: 0.25 });
+    const rimMaterial = new THREE.MeshStandardMaterial({ color: accent.spokes, metalness: plain ? 1 : 0.3, roughness: plain ? 0.25 : 0.4 });
     for (const [x, z] of [[CAR.wheelX, CAR.wheelZ], [-CAR.wheelX, CAR.wheelZ], [CAR.wheelX, -CAR.wheelZ], [-CAR.wheelX, -CAR.wheelZ]]) {
       const pivot = new THREE.Group();
       const spin = new THREE.Group();
@@ -244,7 +339,9 @@ export class CarView {
     const length = this.power * (c.supersonic ? 1.5 : 1.05);
     this.flame.uniforms.uTime.value = time;
     this.flame.uniforms.uPower.value = length;
-    for (const f of this.flames) f.visible = length > 0.03;
+    // Draw the flame once at no length, so that its shader is ready before the first boost.
+    for (const f of this.flames) f.visible = length > 0.03 || !this.warm;
+    this.warm = true;
     this.light.intensity = this.power * 3.5;
     this.glow.uniforms.uPower.value = (c.grounded ? 0.75 : 0.35) + this.power * 0.7 + (c.supersonic ? 0.5 : 0);
     const braking = c.throttle < -0.1 && forward > 1;
@@ -252,8 +349,11 @@ export class CarView {
   }
 
   dispose(): void {
+    this.light.dispose();
     this.group.traverse((o) => {
-      if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
+      if (!(o instanceof THREE.Mesh)) return;
+      if (!SHARED.has(o.geometry)) o.geometry.dispose();
+      (o.material as THREE.Material).dispose();
     });
   }
 }

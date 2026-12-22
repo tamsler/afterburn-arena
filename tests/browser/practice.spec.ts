@@ -206,7 +206,7 @@ test('practices with a gamepad: D-pad for the ball, stick only for the car', asy
   const tap = async (i: number) => { await set(i, true); await page.waitForTimeout(60); await set(i, false); await page.waitForTimeout(60); };
   const stick = (y: number) => page.evaluate((v) => { (window as unknown as { pad: { axes: number[] } }).pad.axes[1] = v; }, y);
   await open(page);
-  for (let i = 0; i < 4; i++) await tap(13);
+  for (let i = 0; i < 3; i++) await tap(13);
   await tap(0);
   await page.waitForFunction(() => window.game.mode === 'practice');
   await expect(page.locator('.prompts')).toContainText('D-pad down');
@@ -222,7 +222,7 @@ test('practices with a gamepad: D-pad for the ball, stick only for the car', asy
   await expect(page.locator('#menu h2')).toHaveText('Paused');
   for (let i = 0; i < 4; i++) await tap(13);
   await tap(0);
-  for (let i = 0; i < 5; i++) await tap(13);
+  for (let i = 0; i < 4; i++) await tap(13);
   await tap(0);
   await expect(page.locator('#menu h2')).toHaveText('Training');
   await tap(1);

@@ -3,8 +3,10 @@ import { SUPERSONIC } from '../sim/constants';
 import type { Vec3 } from '../sim/math';
 import type { SimEvent } from '../sim/types';
 import type { CarFrame, Frame } from '../replay/frame';
+import { ORIGINAL, type Look } from '../looks';
 import type { ArenaView } from './arena';
 import { MAX_GLOWS } from './arena';
+import { EXPLODE, type BlastKit, type BurstOptions } from './blasts';
 import type { CarView } from './car';
 import { TEAM_COLOR, WHITE } from './palette';
 import { Particles, Ribbon } from './particles';
@@ -14,13 +16,24 @@ const EMBER = new THREE.Color(1.8, 0.75, 0.2);
 
 /** A ring or sphere that expands and fades. */
 type WaveKind = 'ring' | 'sphere';
-interface Wave { kind: WaveKind; mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; born: number; life: number; size: number }
+interface Wave { kind: WaveKind; mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>; born: number; life: number; size: number; vel: Vec3 | null }
 interface Chunk { pos: THREE.Vector3; vel: THREE.Vector3; rot: THREE.Euler; spin: THREE.Vector3; born: number; size: number; color: THREE.Color }
 interface Flash { pos: THREE.Vector3; color: THREE.Color; born: number; life: number; radius: number }
 
 export interface EffectResult { shake: number; pulse: number; flash: THREE.Color | null }
 
 const MAX_CHUNKS = 90;
+
+/**
+ * Effects are born at the newest simulation step, while the picture is blended from the last two and so is
+ * slightly older. Within this many seconds a birth in the future is normal. Beyond it, time was turned back.
+ */
+const AHEAD = 0.1;
+
+/** Meters the car travels while the ribbons of the helix trail wind once around each other. */
+const HELIX_PITCH = 3;
+/** Seconds between the rings of the pulse trail. */
+const PULSE = 0.085;
 
 /** Turns frames and events into particles, trails and explosions. It knows nothing about the match. */
 export class Effects {
@@ -36,16 +49,31 @@ export class Effects {
   private readonly chunkMesh: THREE.InstancedMesh;
   private readonly flashes: Flash[] = [];
   private readonly light = new THREE.PointLight(0xffffff, 0, 45, 1.6);
+  private readonly later: { at: number; stage: () => void }[] = [];
+  private now = 0;
+  /** For each car, where its helix trail has got to and when its next pulse ring is due. */
+  private readonly helix: { angle: number; last: THREE.Vector3 | null }[];
+  private readonly nextRing: number[];
+  private readonly kit: BlastKit = {
+    burst: (...a) => this.burst(...a),
+    wave: (kind, pos, normal, color, size, life, power) => this.wave(kind, pos, normal, color, size, life, power, this.now),
+    flash: (pos, color, life, radius) => this.flash(pos, color, life, radius, this.now),
+    emit: (p, v, o) => this.particles.emit(p.x, p.y, p.z, v.x, v.y, v.z, o),
+    later: (delay, stage) => { this.later.push({ at: this.now + delay, stage }); },
+  };
+  private warm = 0;
   private carry = 0;
   private wasSupersonic: boolean[];
   private confettiUntil = -1;
   private confettiColor = WHITE;
 
-  constructor(private readonly cars: CarView[], teams: (0 | 1)[], private readonly arena: ArenaView, capacity: number) {
+  constructor(private readonly cars: CarView[], teams: (0 | 1)[], private readonly looks: Look[], private readonly arena: ArenaView, capacity: number) {
     this.particles = new Particles(capacity);
     this.boostTrails = teams.map((t) => [0, 1].map(() => new Ribbon(TEAM_COLOR[t], 0.42)));
     this.wheelTrails = teams.map((t) => [0, 1].map(() => new Ribbon(TEAM_COLOR[t].clone().lerp(WHITE, 0.5), 0.75)));
     this.wasSupersonic = teams.map(() => false);
+    this.helix = teams.map(() => ({ angle: 0, last: null }));
+    this.nextRing = teams.map(() => 0);
     this.chunkMesh = new THREE.InstancedMesh(
       new THREE.BoxGeometry(1, 0.35, 0.7),
       new THREE.MeshStandardMaterial({ metalness: 0.5, roughness: 0.35, flatShading: true }),
@@ -58,17 +86,25 @@ export class Effects {
     this.ballTrail = new Ribbon(this.ballColor, 0.5);
     for (const r of [...this.boostTrails.flat(), ...this.wheelTrails.flat(), this.ballTrail]) this.group.add(r.mesh);
     this.group.add(this.particles.mesh, this.chunkMesh, this.light);
+    // Draw one ring and one sphere without light, so that their shaders are ready before the first hit.
+    for (const kind of ['ring', 'sphere'] as const) {
+      const mesh = this.waveMesh(kind === 'ring');
+      mesh.material.uniforms.uT.value = 1;
+      this.spareWaves[kind].push(mesh);
+    }
   }
 
-  /** Drop everything on screen, for a kickoff or the start of a replay. */
   /** The ball was moved by hand, so its trail must not stretch to the new place. */
   clearBall(): void { this.ballTrail.clear(); }
 
+  /** Drop everything on screen, for a kickoff or the start of a replay. */
   clear(): void {
     this.particles.clear();
     for (const r of [...this.boostTrails.flat(), ...this.wheelTrails.flat(), this.ballTrail]) r.clear();
     for (const w of this.waves) this.removeWave(w);
-    this.waves.length = this.chunks.length = this.flashes.length = 0;
+    this.waves.length = this.chunks.length = this.flashes.length = this.later.length = 0;
+    for (const h of this.helix) h.last = null;
+    this.nextRing.fill(0);
     this.confettiUntil = -1;
   }
 
@@ -84,7 +120,7 @@ export class Effects {
     this.spareWaves[w.kind].push(w.mesh);
   }
 
-  private wave(kind: WaveKind, pos: Vec3, normal: Vec3, color: THREE.Color, size: number, life: number, power: number, time: number): void {
+  private wave(kind: WaveKind, pos: Vec3, normal: Vec3, color: THREE.Color, size: number, life: number, power: number, time: number, vel: Vec3 | null = null): void {
     const ring = kind === 'ring';
     // Reuse finished waves, so that a hit or goal does not have to build a shader mid-match.
     const mesh = this.spareWaves[kind].pop() ?? this.waveMesh(ring);
@@ -94,7 +130,7 @@ export class Effects {
     if (ring) mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(normal.x, normal.y, normal.z).normalize());
     mesh.scale.setScalar(0.01);
     mesh.visible = true;
-    this.waves.push({ kind, mesh, born: time, life, size });
+    this.waves.push({ kind, mesh, born: time, life, size, vel });
   }
 
   private waveMesh(ring: boolean): Wave['mesh'] {
@@ -116,6 +152,7 @@ export class Effects {
       }),
     );
     mesh.renderOrder = 5;
+    mesh.frustumCulled = false;
     this.group.add(mesh);
     return mesh;
   }
@@ -125,7 +162,7 @@ export class Effects {
     if (this.flashes.length > 4) this.flashes.shift();
   }
 
-  private burst(pos: Vec3, count: number, speed: number, o: { color: THREE.Color; size: number; life: number; drag?: number; gravity?: number; streak?: number; lead?: number }, along?: Vec3, spread = 1): void {
+  private burst(pos: Vec3, count: number, speed: number, o: BurstOptions, along?: Vec3, spread = 1): void {
     for (let i = 0; i < count; i++) {
       const z = rand(-1, 1);
       const a = rand(0, Math.PI * 2);
@@ -144,9 +181,11 @@ export class Effects {
     }
   }
 
-  event(e: SimEvent, frame: Frame): EffectResult {
+  /** `celebrant` is the car whose explosion a goal sets off, where that is not simply the scorer. */
+  event(e: SimEvent, frame: Frame, celebrant?: number): EffectResult {
     const out: EffectResult = { shake: 0, pulse: 0, flash: null };
     const { time } = frame;
+    this.now = time;
     const up = { x: 0, y: 1, z: 0 };
     switch (e.type) {
       case 'hit': {
@@ -222,17 +261,8 @@ export class Effects {
       }
       case 'goal': {
         const color = TEAM_COLOR[e.info.team];
-        const inward = { x: 0, y: 0.25, z: -Math.sign(e.pos.z) };
-        this.burst(e.pos, 420, 36, { color: color.clone().multiplyScalar(1.1), size: 0.15, life: 1.5, drag: 1.7, gravity: 3, streak: 1.1, lead: 0.16 }, inward, 1);
-        this.burst(e.pos, 160, 20, { color: new THREE.Color(1.2, 1.12, 1.05), size: 0.1, life: 1.1, drag: 1.8, gravity: 4, streak: 1.4, lead: 0.2 }, inward, 1);
-        this.burst(e.pos, 40, 9, { color: color.clone().multiplyScalar(0.1), size: 1.1, life: 0.9, drag: 2.2, lead: 0.2 }, inward, 0.9);
-        this.wave('sphere', e.pos, up, color, 13, 0.85, 1.8, time);
-        this.wave('sphere', e.pos, up, WHITE, 6, 0.4, 0.5, time);
-        for (const [size, life] of [[14, 0.7], [23, 1.05], [34, 1.5]]) {
-          this.wave('ring', { x: e.pos.x, y: 0.06, z: e.pos.z }, up, color, size, life, 2.1, time);
-        }
-        this.wave('ring', e.pos, inward, color.clone().lerp(WHITE, 0.4), 15, 0.8, 2.2, time);
-        this.flash(e.pos, color.clone().lerp(WHITE, 0.2).multiplyScalar(0.9), 1, 34, time);
+        const by = celebrant ?? e.info.scorer;
+        EXPLODE[by === null ? ORIGINAL.blast : this.looks[by].blast](this.kit, e.pos, color);
         this.arena.celebrate(color);
         this.confettiUntil = time + 2.2;
         this.confettiColor = color;
@@ -263,6 +293,10 @@ export class Effects {
     const { time } = frame;
     this.ballColor.copy(ballColor);
     this.particles.update(time);
+    this.now = time;
+    if (this.warm < 2 && ++this.warm === 2) for (const m of [...this.spareWaves.ring, ...this.spareWaves.sphere]) m.visible = false;
+    for (const l of this.later.filter((x) => x.at <= time)) l.stage();
+    for (let i = this.later.length - 1; i >= 0; i--) if (this.later[i].at <= time) this.later.splice(i, 1);
     this.carry += dt * 60;
     const ticks = Math.min(4, Math.floor(this.carry));
     this.carry -= Math.floor(this.carry);
@@ -271,10 +305,21 @@ export class Effects {
       const view = this.cars[i];
       for (let t = 0; t < ticks && !c.demolished; t++) this.streams(c, view);
       const m = view.group.matrixWorld;
-      this.boostTrails[i].forEach((r, k) => {
-        const p = c.boosting && !c.demolished ? view.nozzles[k].clone().applyMatrix4(m) : null;
-        r.update(time, camera, p, c.supersonic ? 0.13 : 0.09);
-      });
+      const boosting = c.boosting && !c.demolished;
+      if (this.looks[i].trail === 'helix') this.wind(i, boosting ? m : null, time, camera);
+      else {
+        this.helix[i].last = null;
+        // Sparks and pulse bring their own light, so their ribbons are thin.
+        const width = this.looks[i].trail === 'jet' ? (c.supersonic ? 0.13 : 0.09) : 0.035;
+        this.boostTrails[i].forEach((r, k) => r.update(time, camera, boosting ? view.nozzles[k].clone().applyMatrix4(m) : null, width));
+      }
+      if (this.looks[i].trail === 'pulse' && boosting && time >= this.nextRing[i]) {
+        this.nextRing[i] = time + PULSE;
+        const back = new THREE.Vector3(0, 0, -1).transformDirection(m);
+        const at = new THREE.Vector3(0, 0.03, -0.75).applyMatrix4(m);
+        // The rings follow the car for a while. Left standing, they would sweep through the camera behind it.
+        this.wave('ring', at, back, TEAM_COLOR[c.team], 0.5, 0.26, 2.2, time, { x: c.vel.x * 0.6, y: c.vel.y * 0.6, z: c.vel.z * 0.6 });
+      }
       this.wheelTrails[i].forEach((r, k) => {
         const p = c.supersonic && !c.demolished ? new THREE.Vector3(k ? 0.4 : -0.4, -0.12, -0.5).applyMatrix4(m) : null;
         r.update(time, camera, p, 0.05);
@@ -300,13 +345,37 @@ export class Effects {
 
     for (let i = this.waves.length - 1; i >= 0; i--) {
       const w = this.waves[i];
-      const t = (time - w.born) / w.life;
-      if (t >= 1 || t < 0) { this.removeWave(w); this.waves.splice(i, 1); continue; }
+      const t = Math.max(0, time - w.born) / w.life;
+      if (t >= 1 || w.born - time > AHEAD) { this.removeWave(w); this.waves.splice(i, 1); continue; }
       w.mesh.material.uniforms.uT.value = t;
+      if (w.vel) w.mesh.position.set(w.mesh.position.x + w.vel.x * dt, w.mesh.position.y + w.vel.y * dt, w.mesh.position.z + w.vel.z * dt);
       w.mesh.scale.setScalar(w.size * (1 - Math.pow(1 - t, 3)) + 0.02);
     }
     this.moveChunks(time, dt);
     this.lights(frame);
+  }
+
+  /** The helix trail: two ribbons that wind around the car's path. */
+  private wind(i: number, m: THREE.Matrix4 | null, time: number, camera: THREE.Vector3): void {
+    const h = this.helix[i];
+    const ribbons = this.boostTrails[i];
+    if (!m) { h.last = null; for (const r of ribbons) r.update(time, camera, null, 0); return; }
+    const center = new THREE.Vector3(0, 0.05, -0.72).applyMatrix4(m);
+    const x = new THREE.Vector3(1, 0, 0).transformDirection(m);
+    const y = new THREE.Vector3(0, 1, 0).transformDirection(m);
+    // At speed the car covers a good part of a turn between two frames, so fill in the points it skipped.
+    const from = h.last ?? center;
+    const length = from.distanceTo(center);
+    const steps = Math.min(12, Math.max(1, Math.round(length / 0.16)));
+    for (let s = 1; s <= steps; s++) {
+      h.angle += ((length / steps) * Math.PI * 2) / HELIX_PITCH;
+      ribbons.forEach((r, k) => {
+        const a = h.angle + k * Math.PI;
+        const p = from.clone().lerp(center, s / steps).addScaledVector(x, Math.cos(a) * 0.24).addScaledVector(y, Math.sin(a) * 0.24);
+        if (s < steps) r.grow(time, p, 0.09, 0.12); else r.update(time, camera, p, 0.09, 0.12);
+      });
+    }
+    h.last = center;
   }
 
   /** Continuous effects from one car: boost flame sparks, slide sparks and supersonic wisps. */
@@ -322,6 +391,15 @@ export class Effects {
         this.particles.emit(p.x, p.y, p.z,
           c.vel.x * 0.55 + back.x * s + rand(-1, 1), c.vel.y * 0.55 + back.y * s + rand(-1, 1), c.vel.z * 0.55 + back.z * s + rand(-1, 1),
           { color: hot ? EMBER : color.clone().multiplyScalar(0.5), size: hot ? 0.05 : rand(0.07, 0.15), life: rand(0.18, 0.5), drag: 2.5, streak: hot ? 1 : 0 });
+      }
+    }
+    if (c.boosting && this.looks[c.id].trail === 'sparks') {
+      for (const n of view.nozzles) for (let k = 0; k < 5; k++) {
+        const p = n.clone().applyMatrix4(m);
+        const s = rand(2, 7);
+        this.particles.emit(p.x, p.y, p.z,
+          c.vel.x * 0.6 + back.x * s + rand(-3, 3), c.vel.y * 0.6 + back.y * s + rand(-1.5, 3.5), c.vel.z * 0.6 + back.z * s + rand(-3, 3),
+          { color: color.clone().lerp(WHITE, k % 2 ? 0.45 : 0.1).multiplyScalar(1.7), size: 0.035, life: rand(0.2, 0.55), drag: 1.5, gravity: 9, streak: 1.6 });
       }
     }
     const speed = Math.hypot(c.vel.x, c.vel.y, c.vel.z);
@@ -344,7 +422,7 @@ export class Effects {
     for (let i = this.chunks.length - 1; i >= 0; i--) {
       const c = this.chunks[i];
       const age = time - c.born;
-      if (age > 2.6 || age < 0) { this.chunks.splice(i, 1); continue; }
+      if (age > 2.6 || age < -AHEAD) { this.chunks.splice(i, 1); continue; }
       c.vel.y -= 15 * dt;
       c.pos.addScaledVector(c.vel, dt);
       if (c.pos.y < 0.06) { c.pos.y = 0.06; c.vel.y *= -0.42; c.vel.x *= 0.7; c.vel.z *= 0.7; c.spin.multiplyScalar(0.6); }
@@ -372,8 +450,8 @@ export class Effects {
     this.light.intensity = 0;
     for (let i = this.flashes.length - 1; i >= 0; i--) {
       const f = this.flashes[i];
-      const t = (frame.time - f.born) / f.life;
-      if (t >= 1 || t < 0) { this.flashes.splice(i, 1); continue; }
+      const t = Math.max(0, frame.time - f.born) / f.life;
+      if (t >= 1 || f.born - frame.time > AHEAD) { this.flashes.splice(i, 1); continue; }
       const k = (1 - t) ** 2;
       glow(f.pos.x, f.pos.y, f.pos.z, f.radius, f.color, k * 0.55);
       const intensity = k * Math.min(f.radius * 9, 110);

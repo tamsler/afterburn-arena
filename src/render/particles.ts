@@ -149,11 +149,12 @@ export class Ribbon {
 
   clear(): void { this.points.length = 0; this.broken = true; }
 
-  update(time: number, camera: THREE.Vector3, head: THREE.Vector3 | null, width: number): void {
+  /** Lengthen the ribbon to a new point once it is `spacing` meters on, or end it with null. */
+  grow(time: number, head: THREE.Vector3 | null, width: number, spacing = 0.22): void {
     while (this.points.length && (time - this.points[0].born > this.life || time < this.points[0].born)) this.points.shift();
     if (head) {
       const last = this.points[this.points.length - 1];
-      if (!last || this.broken || last.p.distanceToSquared(head) > 0.05) {
+      if (!last || this.broken || last.p.distanceTo(head) > spacing) {
         this.points.push({ p: head.clone(), w: width, born: time, gap: this.broken });
         if (this.points.length > this.max) this.points.shift();
       }
@@ -161,6 +162,10 @@ export class Ribbon {
     } else {
       this.broken = true;
     }
+  }
+
+  update(time: number, camera: THREE.Vector3, head: THREE.Vector3 | null, width: number, spacing?: number): void {
+    this.grow(time, head, width, spacing);
     const n = this.points.length;
     const dir = new THREE.Vector3();
     const side = new THREE.Vector3();

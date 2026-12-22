@@ -8,6 +8,7 @@ import type { Vec3 } from '../sim/math';
 import type { SimEvent, Team } from '../sim/types';
 import type { Frame } from '../replay/frame';
 import type { Quality } from '../settings';
+import { sameLook, type Look } from '../looks';
 import { ArenaView } from './arena';
 import { BallView } from './ball';
 import type { CameraPose } from './camera';
@@ -58,6 +59,9 @@ const LENS = {
     }`,
 };
 
+/** A place in the match: its team and what its car looks like. */
+export interface Seat { team: Team; look: Look }
+
 export class World {
   readonly camera = new THREE.PerspectiveCamera(70, 1, 0.08, 900);
   private readonly renderer: THREE.WebGLRenderer;
@@ -69,7 +73,9 @@ export class World {
   private composer!: EffectComposer;
   private bloom!: UnrealBloomPass;
   private lens!: ShaderPass;
-  private teams: Team[] = [];
+  private seats: Seat[] = [];
+  /** Shared with the effects, which read it whenever a car boosts or scores. */
+  private looks: Look[] = [];
   private pulse = 0;
   private readonly flash = new THREE.Color(0, 0, 0);
 
@@ -147,33 +153,55 @@ export class World {
     this.quality = quality;
     this.arena.setCrowd(QUALITY[quality].crowd);
     this.buildComposer();
-    if (this.teams.length) this.buildCars(this.teams);
+    if (this.seats.length) this.buildCars(this.seats);
   }
 
   /** Show a car for each seat. A rematch keeps the cars it has, so that nothing is rebuilt at kickoff. */
-  setCars(teams: Team[]): void {
-    if (this.effects && teams.join() === this.teams.join()) this.clearEffects();
-    else this.buildCars(teams);
+  setCars(seats: Seat[]): void {
+    const teams = (list: Seat[]) => list.map((s) => s.team).join();
+    if (!this.effects || teams(seats) !== teams(this.seats)) { this.buildCars(seats); return; }
+    this.clearEffects();
+    seats.forEach((s, i) => this.setLook(i, s.look));
   }
 
-  private buildCars(teams: Team[]): void {
+  /** Change the look of one car. The others are left alone, so that this is instant. */
+  setLook(i: number, look: Look): void {
+    const { team, look: old } = this.seats[i];
+    if (sameLook(look, old)) return;
+    this.seats[i] = { team, look };
+    this.looks[i] = look;
+    if (look.body === old.body && look.paint === old.paint && look.accent === old.accent) return;
+    const car = new CarView(team, look);
+    const before = this.cars[i];
+    this.cars[i] = car;
+    this.scene.add(car.group);
+    this.scene.remove(before.group);
+    before.dispose();
+  }
+
+  private buildCars(seats: Seat[]): void {
     for (const c of this.cars) { this.scene.remove(c.group); c.dispose(); }
     if (this.effects) { this.scene.remove(this.effects.group); this.effects.dispose(); }
-    this.teams = [...teams];
-    this.cars = teams.map((t, i) => new CarView(t, (i + (t === 1 ? 1 : 0)) % 2));
+    this.seats = [...seats];
+    this.looks = seats.map((s) => s.look);
+    this.cars = seats.map((s) => new CarView(s.team, s.look));
     for (const c of this.cars) this.scene.add(c.group);
-    this.effects = new Effects(this.cars, teams, this.arena, QUALITY[this.quality].particles);
+    this.effects = new Effects(this.cars, seats.map((s) => s.team), this.looks, this.arena, QUALITY[this.quality].particles);
     this.scene.add(this.effects.group);
   }
 
-  event(e: SimEvent, frame: Frame): EffectResult {
-    const r = this.effects!.event(e, frame);
+  /** `celebrant` is the car whose explosion a goal sets off, where that is not simply the scorer. */
+  event(e: SimEvent, frame: Frame, celebrant?: number): EffectResult {
+    const r = this.effects!.event(e, frame, celebrant);
     this.pulse = Math.max(this.pulse, r.pulse);
     if (r.flash) this.flash.copy(r.flash).multiplyScalar(0.09);
     return r;
   }
 
   clearBallTrail(): void { this.effects?.clearBall(); }
+
+  /** Take back the celebration of a goal that was only a preview. */
+  calm(): void { this.arena.calm(); }
 
   clearEffects(): void { this.effects?.clear(); this.pulse = 0; this.flash.setRGB(0, 0, 0); }
 
@@ -187,6 +215,9 @@ export class World {
     this.camera.lookAt(pose.look.x, pose.look.y, pose.look.z);
     const half = Math.tan((pose.fov * Math.PI) / 360);
     this.camera.fov = THREE.MathUtils.clamp((Math.atan(half / Math.max(this.camera.aspect, 1)) * 360) / Math.PI, 20, 110);
+    const { innerWidth: w, innerHeight: h } = window;
+    if (pose.shift) this.camera.setViewOffset(w, h, (-pose.shift * w) / 2, 0, w, h);
+    else if (this.camera.view?.enabled) this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld();
 

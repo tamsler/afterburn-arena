@@ -6,16 +6,19 @@ import { Input, type MenuKey } from './input/input';
 import { FixedLoop } from './loop';
 import { FreePlay } from './practice/free';
 import type { AnyEvent, Practice } from './practice/practice';
+import { botLook, LOOK_KEYS, type Look } from './looks';
 import type { PackId } from './practice/shots';
 import { Training } from './practice/training';
 import { ChaseCamera, OrbitCamera, ReplayCamera, type CameraPose } from './render/camera';
 import { TEAM_CSS } from './render/palette';
+import { Preview } from './render/preview';
 import { World } from './render/world';
 import { blendFrames, takeFrame, type Frame } from './replay/frame';
 import { Playback, Recorder } from './replay/replay';
 import { saveSettings, type Settings } from './settings';
 import { DT } from './sim/constants';
 import { smoothstep } from './sim/math';
+import { createCar } from './sim/car';
 import { createMatch, endReplay, stepMatch } from './sim/match';
 import { neutralInput, other, type ControlInput, type MatchState } from './sim/types';
 import { Hud, type Kind } from './ui/hud';
@@ -42,6 +45,9 @@ export class Game {
   private time = 0;
   private slow = 0;
   private replays = 0;
+  /** Set while the player chooses the look of their car. The match behind the menu waits meanwhile. */
+  private preview: Preview | null = null;
+  private readonly model = createCar(PLAYER, 0);
   private replayCamera: ReplayCamera | null = null;
   private last = 0;
   private readonly loop = new FixedLoop();
@@ -68,7 +74,9 @@ export class Game {
       resume: () => this.resume(),
       restart: () => { if (this.practice instanceof Training) this.startPractice(this.practice.pack.id); else this.start(); },
       quit: () => this.toMenu(),
-      change: (s, key) => { saveSettings(s); this.world.setQuality(s.quality); this.sound.changed(key); this.setFreeBoost(); },
+      change: (s, key) => { saveSettings(s); this.world.setQuality(s.quality); this.sound.changed(key); this.setFreeBoost(); this.changeLook(key); },
+      screen: (name) => { if (name === 'car') this.openPreview(); else this.closePreview(); },
+      focus: (key) => this.preview?.focus(key),
       sound: (name) => this.sound.menu(name),
     });
     this.input = new Input({
@@ -147,9 +155,49 @@ export class Game {
     this.sound.cut();
     this.recorder.clear();
     this.loop.reset();
-    this.world.setCars(match.cars.map((c) => c.team));
+    this.world.setCars(match.cars.map((c) => ({ team: c.team, look: c.id === PLAYER && !allBots ? this.look : botLook(c.id, c.team) })));
     this.prev = this.next = takeFrame(match, 0);
     this.chase.snap();
+  }
+
+  /** What the player has chosen for their own car. */
+  private get look(): Look {
+    const { body, paint, accent, trail, blast } = this.settings;
+    return { body, paint, accent, trail, blast };
+  }
+
+  private openPreview(): void {
+    if (this.preview) return;
+    this.preview = new Preview();
+    this.world.setLook(PLAYER, this.look);
+  }
+
+  /** Give the car back to the bots, and carry on with their match where it stopped. */
+  private closePreview(): void {
+    if (!this.preview) return;
+    this.preview = null;
+    this.world.clearEffects();
+    this.world.calm();
+    this.world.setLook(PLAYER, botLook(PLAYER, this.match.cars[PLAYER].team));
+    this.prev = this.next = takeFrame(this.match, this.time);
+    this.loop.reset();
+  }
+
+  private changeLook(key: keyof Settings): void {
+    const part = LOOK_KEYS.find((k) => k === key);
+    if (!this.preview || !part) return;
+    this.world.setLook(PLAYER, this.look);
+    this.preview.changed(part);
+  }
+
+  private showPreview(elapsed: number): void {
+    // Effects expect that time never goes back, so it is the match's own time that runs on.
+    this.time += elapsed;
+    const { frame, pose, cut, goal } = this.preview!.update(elapsed, this.time, this.model, this.next);
+    if (cut) this.world.clearEffects();
+    if (goal) this.world.event(goal, frame);
+    this.world.render(frame, elapsed, { ...pose, shift: this.menu.free });
+    this.sound.update(this.scene(frame, pose, 1, elapsed));
   }
 
   private pause(): void {
@@ -225,6 +273,7 @@ export class Game {
       return;
     }
     if (this.playback) { this.showReplay(elapsed); return; }
+    if (this.preview) { this.showPreview(elapsed); return; }
 
     // A moment of slow motion when a goal goes in.
     this.slow = Math.max(0, this.slow - elapsed);
@@ -298,7 +347,8 @@ export class Game {
       case 'made': case 'missed': this.showTry(e); return;
       case 'finished': this.finishPack(); return;
     }
-    const { shake } = this.world.event(e, this.next);
+    // In free play the player means to score at both ends, though one of them counts as an own goal.
+    const { shake } = this.world.event(e, this.next, this.practice instanceof FreePlay ? PLAYER : undefined);
     if (e.type === 'kickoff') { this.world.clearEffects(); this.chase.snap(); this.prev = this.next; }
     if (this.mode === 'menu') return;
     this.sound.event(e, this.scene(this.next, this.lastPose ?? NOWHERE, rate, 0));

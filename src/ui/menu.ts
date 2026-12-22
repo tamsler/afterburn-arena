@@ -1,3 +1,4 @@
+import { ACCENTS, BLASTS, BODIES, PAINTS, TRAILS } from '../looks';
 import { CHOICES, type Settings } from '../settings';
 import type { MatchState } from '../sim/types';
 import type { Device, MenuKey } from '../input/input';
@@ -6,7 +7,7 @@ import { PACKS, type PackId } from '../practice/shots';
 import type { Training } from '../practice/training';
 import type { Kind } from './hud';
 
-export type Screen = 'main' | 'settings' | 'controls' | 'pause' | 'results' | 'training' | 'pack';
+export type Screen = 'main' | 'settings' | 'controls' | 'pause' | 'results' | 'training' | 'pack' | 'car';
 
 export interface MenuActions {
   play(): void;
@@ -18,6 +19,10 @@ export interface MenuActions {
   restart(): void;
   quit(): void;
   change(settings: Settings, key: keyof Settings): void;
+  /** A screen has opened. */
+  screen(name: Screen): void;
+  /** The setting of the row in focus, or nothing if the row is a button. */
+  focus(key: keyof Settings | undefined): void;
   sound(name: 'menuMove' | 'menuChange' | 'menuPick' | 'menuBack'): void;
 }
 
@@ -47,6 +52,11 @@ const LABEL: { [K in keyof Settings]: (v: Settings[K]) => string } = {
   freeBoost: (v) => (v === 'unlimited' ? 'Unlimited' : 'Normal'),
   mode: (v) => `${v}v${v}`,
   difficulty: (v) => ({ rookie: 'Rookie', pro: 'Pro', ace: 'Ace' })[v],
+  body: (v) => BODIES[v],
+  paint: (v) => PAINTS[v].name,
+  accent: (v) => ACCENTS[v].name,
+  trail: (v) => TRAILS[v],
+  blast: (v) => BLASTS[v],
 };
 
 const CONTROLS: [string, string, string][] = [
@@ -100,6 +110,13 @@ export class Menu {
     return row ? Number(row.dataset.row) : null;
   }
 
+  /** The middle of the space beside the panel, from -1 at the left edge of the window to 1 at the right. */
+  get free(): number {
+    const edge = this.root.querySelector('.panel')?.getBoundingClientRect().right ?? 0;
+    const width = window.innerWidth;
+    return width - edge < 320 ? 0 : edge / width;
+  }
+
   setDevice(device: Device): void { this.root.dataset.device = device; }
   setSoundNote(note: SoundNote): void { if (this.root.dataset.sound !== note) this.root.dataset.sound = note; }
 
@@ -119,11 +136,19 @@ export class Menu {
         { label: 'Play', go: () => this.on.play(), primary: true },
         { label: 'Mode', key: 'mode' as const },
         { label: 'Bots', key: 'difficulty' as const },
-        { label: 'Match length', key: 'minutes' as const },
         { label: 'Free play', go: () => this.on.free() },
         { label: 'Training', go: () => this.open('training') },
+        { label: 'Your car', go: () => this.open('car') },
         { label: 'Settings', go: () => this.open('settings') },
         { label: 'Controls', go: () => this.open('controls') },
+      ],
+      car: [
+        { label: 'Body', key: 'body' as const },
+        { label: 'Paint', key: 'paint' as const },
+        { label: 'Accent', key: 'accent' as const },
+        { label: 'Boost trail', key: 'trail' as const },
+        { label: 'Goal explosion', key: 'blast' as const },
+        back,
       ],
       training: [
         ...Object.values(PACKS).map(({ id, name, shots }): Row => ({
@@ -161,6 +186,7 @@ export class Menu {
         { label: 'Main menu', go: () => this.on.quit() },
       ],
     }[screen];
+    this.on.screen(screen);
     this.draw();
   }
 
@@ -197,6 +223,7 @@ export class Menu {
       controls: `<h2>Controls</h2><table class="keys"><thead><tr><th scope="col">Action</th><th scope="col">Keyboard</th><th scope="col">Gamepad</th></tr></thead><tbody>${
         CONTROLS.map(([a, k, g]) => `<tr><th scope="row">${a}</th><td>${k}</td><td>${g}</td></tr>`).join('')}</tbody></table>`,
       training: '<h2>Training</h2>',
+      car: '<h2>Your car</h2>',
       results: this.results,
       pack: this.results,
     }[this.screen!];
@@ -220,6 +247,7 @@ export class Menu {
 
   private mark(): void {
     this.root.querySelectorAll<HTMLElement>('[data-row]').forEach((e, i) => e.classList.toggle('focus', i === this.index));
+    this.on.focus(this.rows[this.index].key);
   }
 
   private step(by: 1 | -1): void {
@@ -254,7 +282,7 @@ export class Menu {
     if (k === 'confirm') { if (row.key) this.step(1); else this.choose(row); }
     if (k === 'back') {
       if (this.screen === 'pause') { this.on.sound('menuBack'); this.on.resume(); }
-      else if (this.screen === 'settings' || this.screen === 'controls' || this.screen === 'training') { this.on.sound('menuBack'); this.open(this.parent); }
+      else if (this.screen === 'settings' || this.screen === 'controls' || this.screen === 'training' || this.screen === 'car') { this.on.sound('menuBack'); this.open(this.parent); }
     }
     return true;
   }

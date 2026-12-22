@@ -7,7 +7,9 @@ import {
 import type { CarFrame, Frame } from '../replay/frame';
 import type { Clip } from '../replay/replay';
 
-export interface CameraPose { pos: Vec3; look: Vec3; up: Vec3; fov: number }
+export interface CameraPose {
+  /** Moves the picture sideways, by half the screen width at 1, to make room for a menu. */
+  shift?: number; pos: Vec3; look: Vec3; up: Vec3; fov: number }
 
 export interface CameraOptions {
   distance: number;

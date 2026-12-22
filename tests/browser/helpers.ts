@@ -28,3 +28,18 @@ export const alone = (page: Page) => page.evaluate(() => {
   m.timer = 0.01;
   for (const c of m.cars.slice(m.config.teamSize)) { c.demolished = true; c.respawn = 999; }
 });
+/** A pretend gamepad. `tap` presses one of its buttons. */
+export const addPad = (page: Page) => page.addInitScript(() => {
+  const pad = {
+    connected: true, mapping: 'standard', id: 'Test pad', index: 0, axes: [0, 0, 0, 0],
+    buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0, touched: false })),
+  };
+  Object.assign(window, { setPad: (i: number, v: number) => { pad.buttons[i] = { pressed: v > 0, value: v, touched: v > 0 }; } });
+  navigator.getGamepads = () => [pad as unknown as Gamepad, null, null, null];
+});
+export const tap = async (page: Page, i: number) => {
+  for (const v of [1, 0]) {
+    await page.evaluate(([n, x]) => (window as unknown as { setPad(n: number, x: number): void }).setPad(n, x), [i, v]);
+    await page.waitForTimeout(60);
+  }
+};

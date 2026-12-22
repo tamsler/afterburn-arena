@@ -551,6 +551,9 @@ export class ArenaView {
     this.hitIndex = (this.hitIndex + 1) % 4;
   }
 
+  /** End a celebration at once. */
+  calm(): void { this.shared.uExcite.value = 0; this.shared.uFlash.value.setRGB(0, 0, 0); }
+
   celebrate(color: THREE.Color): void {
     this.shared.uExcite.value = 1;
     this.shared.uFlash.value.copy(color).multiplyScalar(0.9);
