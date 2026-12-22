@@ -48,3 +48,18 @@ The game SHALL release all held inputs and pause the match when its tab or windo
 #### Scenario: Switching tabs
 - **WHEN** the player switches to another tab while holding throttle
 - **THEN** the match is paused, and on return the car is not driving by itself
+
+### Requirement: Practice controls
+Free play and training SHALL have two controls of their own on keyboard and gamepad, and these SHALL do nothing during a match. On the keyboard they SHALL be reachable without moving the hand from the steering keys.
+
+#### Scenario: Free play
+- **WHEN** the player presses R or the gamepad's D-pad down, or F or D-pad up
+- **THEN** the first resets ball and car, and the second brings the ball
+
+#### Scenario: Training
+- **WHEN** the player presses the same controls in training
+- **THEN** the first restarts the shot, and the second skips to the next one
+
+#### Scenario: Steering with the stick
+- **WHEN** the player pushes the gamepad stick fully up or down while practicing
+- **THEN** only the car responds
