@@ -1,10 +1,10 @@
-# Spec Delta
+# car-handling Specification
 
 ## Purpose
 
 Defines how cars move on the ground, on walls and in the air, so that skilled play such as aerials, wall shots and dodges is possible and predictable.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Ground driving
 A car on a surface SHALL accelerate, brake, reverse and steer, with a wider turning circle at higher speed.
@@ -92,7 +92,7 @@ A dodge SHALL end level, facing the way it started, and the car SHALL then stay 
 - **THEN** air control returns to the player
 
 ### Requirement: Air control
-In the air a car SHALL respond to pitch, yaw and roll, and SHALL settle when those inputs are released.
+In the air, except while leveling itself after a dodge, a car SHALL respond to pitch, yaw and roll, and SHALL settle when those inputs are released.
 
 #### Scenario: Sustained aerial
 - **WHEN** the player jumps, pitches the nose up and holds boost
