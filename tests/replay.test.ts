@@ -132,6 +132,65 @@ describe('cameras', () => {
     }
   });
 
+  it('glides through driving, a flip and the landing without jitter', () => {
+    for (const ballCam of [true, false]) {
+      const m = playing();
+      put(m, 0, v3(5, 0.3, -30), v3(0, 0, 1), v3(0, 1, 0), v3(0, 0, 14));
+      m.ball.pos = v3(0, 1, 40);
+      const cam = new ChaseCamera();
+      cam.ballCam = ballCam;
+      const views: { pos: ReturnType<typeof v3>; dir: ReturnType<typeof v3> }[] = [];
+      for (let i = 0; i < 170; i++) {
+        const t = i / 60;
+        const jump = (t > 0.5 && t < 0.65) || (t > 0.8 && t < 0.88);
+        for (let k = 0; k < 2; k++) stepMatch(m, [input({ throttle: 1, pitch: -1, jump })]);
+        const f = takeFrame(m, 0);
+        const { pos, look } = cam.update(f, f.cars[0], 1 / 60, { ...options, shake: false });
+        views.push({ pos, dir: sub(look, pos) });
+      }
+      // Compare each frame's movement with the one before: a jolt is a sudden change in it.
+      const jolt = (key: 'pos' | 'dir', i: number) =>
+        dist(sub(views[i][key], views[i - 1][key]), sub(views[i - 1][key], views[i - 2][key]));
+      for (let i = 2; i < views.length; i++) {
+        expect(jolt('dir', i), `turn, frame ${i}`).toBeLessThan(0.008);
+        expect(jolt('pos', i), `movement, frame ${i}`).toBeLessThan(0.035);
+      }
+    }
+  });
+
+  it('keeps the car in clear view while driving in and out of a goal', () => {
+    for (const ballCam of [true, false]) for (const [x, fx] of [[0, 0], [7, 0.2], [6, 0.35], [8.2, 0]]) {
+      const m = playing();
+      m.ball.active = false;
+      put(m, 0, v3(x - fx * 15, 0.3, 36), v3(fx, 0, 1), v3(0, 1, 0), v3(fx * 12, 0, 12));
+      m.ball.pos = v3(-20, 2, 30);
+      const cam = new ChaseCamera();
+      cam.ballCam = ballCam;
+      for (let i = 0; i < 180; i++) {
+        for (let k = 0; k < 2; k++) stepMatch(m, [input({ throttle: i < 100 ? 1 : -1, steer: i > 60 ? 0.7 : 0 })]);
+        const f = takeFrame(m, 0);
+        const { pos } = cam.update(f, f.cars[0], 1 / 60, { ...options, shake: false });
+        expect(inside(pos)).toBeGreaterThan(0.2);
+        const car = f.cars[0].pos;
+        for (let t = 0.05; t < 1; t += 0.05) {
+          const p = { x: car.x + (pos.x - car.x) * t, y: car.y + 0.3 + (pos.y - car.y - 0.3) * t, z: car.z + (pos.z - car.z) * t };
+          expect(inside(p), `x ${x}, frame ${i}`).toBeGreaterThan(-0.02);
+        }
+      }
+    }
+  });
+
+  it('keeps even the strongest shake small', () => {
+    const f = takeFrame(playing(), 0);
+    const a = new ChaseCamera();
+    const b = new ChaseCamera();
+    b.shake(5);
+    for (let i = 0; i < 60; i++) {
+      const calm = a.update(f, f.cars[0], 1 / 60, options);
+      expect(dist(b.update(f, f.cars[0], 1 / 60, options).look, calm.look)).toBeLessThan(0.05);
+    }
+  });
+
   it('does not move the view when shake is off', () => {
     const m = playing();
     const f = takeFrame(m, 0);

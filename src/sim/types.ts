@@ -59,6 +59,15 @@ export interface CarState {
   dodgeAxis: Vec3;
   /** Share of the dodge that is a forward (+) or backward (-) flip. */
   dodgePitch: number;
+  /** Angle the whole dodge turns through, chosen so that it ends level, and the part still to go. */
+  dodgeTurn: number;
+  dodgeLeft: number;
+  /** Level attitude the dodge ends in. */
+  dodgeEnd: Quat;
+  /** After a dodge the car holds itself level until it lands or the player takes over. */
+  settling: boolean;
+  /** Pitch and roll still held from the dodge. They count again once released. */
+  staleInput: { pitch: number; yaw: number; roll: number };
   recover: number;
   recoverAxis: Vec3;
 

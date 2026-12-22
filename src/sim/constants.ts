@@ -85,6 +85,16 @@ export const CAR = {
   /** Part of the dodge during which vertical speed is damped. */
   dodgeFlatFrom: 0.12,
   dodgeFlatRate: 7,
+  /** A flip needs this much height to turn without touching the ground. Low ones get a hop. */
+  dodgeClearance: 1.05,
+  dodgeHop: 2.6,
+  dodgeHoverRate: 30,
+  /** Fastest turn during a dodge. */
+  dodgeMaxSpin: 16,
+  /** How fast tilt is corrected during and after a dodge. */
+  levelRate: 12,
+  /** Above this height, new pitch or roll input after a dodge takes over from self-leveling. */
+  settleHeight: 3.5,
 
   pitchAccel: 13,
   yawAccel: 9.5,

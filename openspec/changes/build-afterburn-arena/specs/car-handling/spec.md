@@ -72,6 +72,25 @@ Pressing jump in the air with a direction held SHALL flip the car in that direct
 - **WHEN** the direction input is within the dodge deadzone
 - **THEN** the car double jumps instead of dodging
 
+### Requirement: Clean flip landings
+A dodge SHALL end level, facing the way it started, and the car SHALL then stay level until it lands on its wheels, even while the keys that started the dodge are still held.
+
+#### Scenario: Flip with the throttle key held
+- **WHEN** the player dodges in any direction at any driving speed, with room to finish, and keeps holding the same keys
+- **THEN** the car turns over once and lands flat on its wheels without rotating further
+
+#### Scenario: Flip close to the ground
+- **WHEN** the player dodges just before landing from a jump
+- **THEN** the car stays high enough to finish the flip without touching the ground with its body
+
+#### Scenario: Flip into a wall
+- **WHEN** a dodge is cut short by hitting a wall
+- **THEN** the car levels itself and lands on its wheels
+
+#### Scenario: Taking over in the air
+- **WHEN** the car is well above the ground after a dodge and the player presses a pitch or roll direction again
+- **THEN** air control returns to the player
+
 ### Requirement: Air control
 In the air a car SHALL respond to pitch, yaw and roll, and SHALL settle when those inputs are released.
 

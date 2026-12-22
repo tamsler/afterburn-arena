@@ -57,12 +57,29 @@ function turnToward(from: Vec3, to: Vec3, amount: number, axis: Vec3): Vec3 {
   const angle = Math.acos(clamp(dot(from, to), -1, 1));
   if (angle < 1e-4) return to;
   let a = cross(from, to);
-  if (len(a) < 0.05) a = onPlane(axis, from);
+  // Only opposite directions leave the axis open. Nearly equal ones have a short but correct one.
+  if (len(a) < 0.05 && angle > 1) a = onPlane(axis, from);
   return norm(qRotate(qAxisAngle(norm(a), angle * amount), from));
 }
 
+/** How quickly the camera catches up with the car, in 1/seconds. */
+const FOLLOW = 11;
+/** Farthest the camera may lag behind the car's movement, in meters. */
+const MAX_LAG = 0.9;
+/** Largest shake, in meters of movement of a point one meter ahead. */
+const SHAKE = 0.03;
+
 export class ChaseCamera {
   ballCam = true;
+  /** Direction and up vector on their way to `dir` and `up`. Easing twice avoids sudden starts. */
+  private dirEase = v3(0, 0, 1);
+  private upEase = v3(0, 1, 0);
+  /** Where the followed point is relative to the car, and its velocity. */
+  private lag = v3();
+  private lagVel = v3();
+  private lastPos = v3();
+  /** How far walls push the camera from where it would like to be. */
+  private pushed = v3();
   private dir = v3(0, 0, 1);
   private up = v3(0, 1, 0);
   private stretch = 0;
@@ -87,7 +104,10 @@ export class ChaseCamera {
 
     // Car view: look where the car is heading.
     let ahead = forward;
-    if (!car.grounded || car.sliding) ahead = speed > 3 ? norm(car.vel) : this.dir;
+    if (!car.grounded || car.sliding) {
+      // At low speed the direction of travel says little, so keep looking the same way.
+      ahead = norm(lerpV(this.dir, norm(car.vel, this.dir), smoothstep(3, 10, speed)), this.dir);
+    }
     if (!car.grounded) ahead = norm(v3(ahead.x, clamp(ahead.y, -0.5, 0.4), ahead.z), this.dir);
 
     // Ball view: look along the line from the car to the ball.
@@ -101,28 +121,41 @@ export class ChaseCamera {
     // In ball view the horizon stays mostly level, even while driving on walls.
     const wantUp = norm(lerpV(surfaceUp, v3(0, 1, 0), 0.7 * this.mix));
     if (this.fresh) {
-      this.dir = target; this.up = wantUp; this.stretch = 0; this.kick = 0; this.mix = following ? 1 : 0;
+      this.dir = this.dirEase = target; this.up = this.upEase = wantUp; this.lastPos = clone(car.pos);
+      this.lag = v3(); this.lagVel = clone(car.vel); this.pushed = v3(); this.stretch = 0; this.kick = 0; this.mix = following ? 1 : 0;
       this.fresh = false;
     } else {
-      this.dir = turnToward(this.dir, target, damp(following ? 11 : 8, dt), v3(0, 1, 0));
-      this.up = turnToward(this.up, wantUp, damp(7, dt), forward);
+      // A ball close by changes direction quickly, so follow it more gently.
+      const near = following ? smoothstep(1, 7, len(sub(frame.ball.pos, car.pos))) : 1;
+      const turn = damp(following ? 8 + 6 * near : 11, dt);
+      this.dirEase = turnToward(this.dirEase, target, turn, v3(0, 1, 0));
+      this.dir = turnToward(this.dir, this.dirEase, turn, v3(0, 1, 0));
+      this.upEase = turnToward(this.upEase, wantUp, damp(10, dt), forward);
+      this.up = turnToward(this.up, this.upEase, damp(10, dt), forward);
+      this.follow(car, dt);
     }
+    const center = add(car.pos, this.lag);
 
     const fast = smoothstep(8, 23, speed);
-    this.stretch += ((car.boosting ? 0.5 : 0) + fast * 0.35 - this.stretch) * damp(4, dt);
-    this.kick += (fast * 8 + (car.supersonic ? 5 : 0) - this.kick) * damp(5, dt);
+    this.stretch += ((car.boosting ? 0.35 : 0) + fast * 0.35 - this.stretch) * damp(2.5, dt);
+    this.kick += (fast * 8 + (car.supersonic ? 3 : 0) - this.kick) * damp(2.5, dt);
 
     const lift = 1.05 + o.distance * 0.08;
     const anchor = add(car.pos, scale(this.up, 0.55));
-    const goal = add(add(car.pos, scale(this.dir, -(o.distance + this.stretch))), scale(this.up, lift));
-    let pos = keepInside(anchor, goal);
+    const goal = add(add(center, scale(this.dir, -(o.distance + this.stretch))), scale(this.up, lift));
+    let clear = keepInside(anchor, goal);
     // With no room behind the car, rise away from its surface to keep it in view.
-    const room = len(sub(pos, anchor));
+    const room = len(sub(clear, anchor));
     const least = Math.min(2, o.distance * 0.7);
     if (room < least) {
       const away = norm(add(scale(surfaceUp, 1.5), scale(this.dir, -0.5)));
-      pos = keepInside(anchor, add(pos, scale(away, least - room + 0.6)));
+      clear = keepInside(anchor, add(clear, scale(away, (least - room) * 1.6)));
     }
+    // Move in from a wall quickly and back out slowly.
+    const push = sub(clear, goal);
+    this.pushed = lerpV(this.pushed, push, dt > 0 ? damp(len(push) > len(this.pushed) ? 20 : 5, dt) : 1);
+    const pos = add(goal, this.pushed);
+    pushClear(pos);
     // Aim a little below the horizon in car view, and at the ball line in ball view.
     const tilt = lerp(0.14, 0.1, this.mix);
     let view = norm(sub(this.dir, scale(this.up, tilt)));
@@ -132,13 +165,29 @@ export class ChaseCamera {
     if (off > CAR_IN_VIEW) view = turnToward(view, toCar, (off - CAR_IN_VIEW) / off, this.up);
     const look = add(pos, view);
 
-    this.trauma = Math.max(0, this.trauma - dt * 1.5);
+    this.trauma = Math.max(0, this.trauma - dt * 2);
     if (o.shake && this.trauma > 0) {
-      const a = this.trauma * this.trauma * 0.09;
-      const n = (seed: number) => Math.sin(this.clock * (47 + seed * 13) + seed * 9) * Math.sin(this.clock * (29 + seed * 7));
+      const a = this.trauma * this.trauma * SHAKE;
+      const n = (seed: number) => Math.sin(this.clock * (23 + seed * 6) + seed * 9) * Math.sin(this.clock * (14 + seed * 3));
       look.x += n(1) * a; look.y += n(2) * a; look.z += n(3) * a;
     }
     return { pos, look, up: clone(this.up), fov: Math.min(o.fov + this.kick, 125) };
+  }
+
+  /**
+   * Trail the car on a critically damped spring. It matches the car's velocity, so it does not fall
+   * behind at speed, but jumps, landings, flips and bumps are rounded off.
+   */
+  private follow(car: CarFrame, dt: number): void {
+    // Start from where the point was, seen from a car moving steadily at its present velocity.
+    const at = add(this.lag, sub(add(this.lastPos, scale(car.vel, dt)), car.pos));
+    const rate = add(sub(this.lagVel, car.vel), scale(at, FOLLOW));
+    const decay = Math.exp(-FOLLOW * dt);
+    this.lag = scale(add(at, scale(rate, dt)), decay);
+    this.lagVel = add(car.vel, sub(scale(rate, decay), scale(this.lag, FOLLOW)));
+    const far = len(this.lag);
+    if (far > MAX_LAG) this.lag = scale(this.lag, MAX_LAG / far);
+    this.lastPos = clone(car.pos);
   }
 }
 

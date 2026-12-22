@@ -1,8 +1,8 @@
 import { sampleArena, surface } from './arena';
 import { BOOST, CAR, DT, GRAVITY, SUPERSONIC } from './constants';
 import {
-  add, addTo, clamp, clone, cross, damp, dot, len, norm, onPlane, qIdentity, qIntegrate, qInvRotate,
-  qLook, qRotate, scale, smoothstep, v3, type Quat, type Vec3,
+  add, addTo, clamp, clone, cross, damp, dot, len, norm, onPlane, qAxisAngle, qIdentity, qIntegrate, qInvRotate,
+  qLook, qMul, qRotate, scale, smoothstep, v3, type Quat, type Vec3,
 } from './math';
 import type { CarState, ControlInput, SimEvent, Team } from './types';
 
@@ -23,7 +23,9 @@ export function createCar(id: number, team: Team): CarState {
     wheelContacts: 4, grounded: true, airTime: 0, groundNormal: v3(0, 1, 0),
     bodyContact: 0, bodyNormal: v3(0, 1, 0),
     jumpHeld: false, jumpHold: 0, jumpDetach: 0, hasJumped: false, hasSecond: true, secondWindow: 0,
-    dodge: 0, dodgeAxis: v3(1, 0, 0), dodgePitch: 0, recover: 0, recoverAxis: v3(0, 0, 1),
+    dodge: 0, dodgeAxis: v3(1, 0, 0), dodgePitch: 0,
+    dodgeTurn: 0, dodgeLeft: 0, dodgeEnd: qIdentity(), settling: false, staleInput: { pitch: 0, yaw: 0, roll: 0 },
+    recover: 0, recoverAxis: v3(0, 0, 1),
     sliding: false, steer: 0, throttle: 0,
     demolished: false, respawn: 0, hitCooldown: 0, bumpCooldown: 0,
   };
@@ -82,7 +84,8 @@ function suspension(c: CarState, up: Vec3): void {
   const push: { arm: Vec3; imp: Vec3 }[] = [];
   for (let i = 0; i < 4; i++) {
     c.wheels[i] = CAR.rayLength;
-    if (c.jumpDetach > 0) continue;
+    // Wheels only reach for the ground once a flip has nearly come round.
+    if (c.jumpDetach > 0 || (c.dodge > 0 && c.dodgeLeft > 0.9)) continue;
     const arm = qRotate(c.rot, WHEELS[i]);
     const from = add(c.pos, arm);
     // Walk down the ray by the distance to the nearest surface until it touches.
@@ -153,11 +156,92 @@ function airControl(c: CarState, input: ControlInput): void {
   addTo(c.vel, forwardOf(c), input.throttle * CAR.airThrottleAccel * DT);
 }
 
+/** Rotation, as a world-space axis times angle, that takes `from` to `to` the short way. */
+function turnBetween(from: Quat, to: Quat): Vec3 {
+  const q = qMul(to, { x: -from.x, y: -from.y, z: -from.z, w: from.w });
+  const half = Math.hypot(q.x, q.y, q.z);
+  if (half < 1e-6) return v3();
+  const angle = 2 * Math.atan2(half, Math.abs(q.w));
+  return scale(v3(q.x, q.y, q.z), ((q.w < 0 ? -1 : 1) * angle) / half);
+}
+
+/** Share of a dodge's turn done after a share `u` of its time. It starts fast and eases out. */
+const dodgeProgress = (u: number): number => 1.25 * u - 0.25 * u ** 4;
+
+/** Turn through the dodge, correcting tilt on the way so that it ends level. */
+function dodging(c: CarState, input: ControlInput): void {
+  const u = 1 - c.dodge / CAR.dodgeTime;
+  const next = Math.min(1, u + DT / CAR.dodgeTime);
+  // Holding the stick against a flip cancels its pitch, as a way to stop it early.
+  const cancel = clamp(input.pitch * Math.sign(c.dodgePitch), 0, 1) * Math.abs(c.dodgePitch);
+  const step = c.dodgeTurn * (dodgeProgress(next) - dodgeProgress(u)) * (1 - cancel);
+  const planned = qMul(qAxisAngle(c.dodgeAxis, -c.dodgeLeft), c.dodgeEnd);
+  c.spin = scale(turnBetween(c.rot, planned), CAR.levelRate);
+  addTo(c.spin, c.dodgeAxis, step / DT);
+  c.dodgeLeft -= step;
+
+  if (u * CAR.dodgeTime > CAR.dodgeFlatFrom && (c.vel.y < 0 || u * CAR.dodgeTime < 0.25)) {
+    c.vel.y *= 1 - damp(CAR.dodgeFlatRate, DT);
+  }
+  // Stay high enough to finish turning over.
+  if (c.vel.y < 0 && c.dodgeLeft > 0.9 && sampleArena(c.pos.x, c.pos.y, c.pos.z, s).d < CAR.dodgeClearance) {
+    c.vel.y *= 1 - damp(CAR.dodgeHoverRate, DT);
+  }
+  c.dodge -= DT;
+  if (c.dodge <= 0) {
+    c.dodge = 0;
+    c.settling = true;
+    c.staleInput = { pitch: input.pitch, yaw: input.yaw, roll: input.roll };
+  }
+}
+
+/** Normal of the surface the car will fall onto within a second, or straight up. */
+function landingNormal(c: CarState): Vec3 {
+  for (let t = 0; t <= 1; t += 0.08) {
+    sampleArena(c.pos.x + c.vel.x * t, c.pos.y + (c.vel.y - (GRAVITY * t) / 2) * t, c.pos.z + c.vel.z * t, s);
+    if (s.d < CAR.rayLength) return v3(s.nx, s.ny, s.nz);
+  }
+  return v3(0, 1, 0);
+}
+
+/**
+ * Hold the car level after a dodge so that it lands on its wheels. The keys that started a flip
+ * are usually still held, since W is also the throttle, and would otherwise keep it turning.
+ * Returns false once the player has taken over.
+ */
+function settle(c: CarState, input: ControlInput): boolean {
+  const fresh = (axis: 'pitch' | 'yaw' | 'roll'): number => {
+    const old = c.staleInput[axis];
+    if (Math.abs(input[axis]) < 0.15 || input[axis] * old < 0) c.staleInput[axis] = 0;
+    return c.staleInput[axis] === 0 ? input[axis] : 0;
+  };
+  const pitch = fresh('pitch');
+  const yaw = fresh('yaw');
+  const roll = fresh('roll');
+  const high = sampleArena(c.pos.x, c.pos.y, c.pos.z, s).d > CAR.settleHeight;
+  // Close to the ground only a boosted climb takes over. Anything else would spoil the landing.
+  if ((high && Math.max(Math.abs(pitch), Math.abs(roll)) > 0.3) || (c.boosting && pitch > 0.3)) {
+    c.settling = false;
+    return false;
+  }
+  const n = landingNormal(c);
+  const level = qLook(onPlane(forwardOf(c), n), n);
+  const turn = -dot(c.spin, n);
+  c.spin = scale(turnBetween(c.rot, level), CAR.levelRate);
+  addTo(c.spin, n, -(turn + (yaw * CAR.yawAccel - turn * CAR.yawDamp * (1 - Math.abs(yaw))) * DT));
+  return true;
+}
+
 function startDodge(c: CarState, fwdAmount: number, rightAmount: number, events: SimEvent[]): void {
   const l = Math.hypot(fwdAmount, rightAmount);
   const f = fwdAmount / l;
   const r = rightAmount / l;
-  const flatFwd = norm(onPlane(forwardOf(c), v3(0, 1, 0)), onPlane(upOf(c), v3(0, 1, 0)));
+  const nose = forwardOf(c);
+  // With the nose near vertical, the roof or belly shows the heading. It stays right past vertical.
+  const facing = Math.abs(nose.y) > 0.7 ? scale(upOf(c), -Math.sign(nose.y)) : nose;
+  let flatFwd = norm(onPlane(facing, v3(0, 1, 0)), v3(0, 0, 1));
+  // Upside down, the nose may point back along the flight path. A forward flip still goes forward.
+  if (upOf(c).y < 0 && Math.abs(nose.y) <= 0.7 && dot(flatFwd, c.vel) < -2) flatFwd = scale(flatFwd, -1);
   const flatRight = cross(flatFwd, v3(0, 1, 0));
   addTo(c.vel, flatFwd, f * CAR.dodgeSpeed);
   addTo(c.vel, flatRight, r * CAR.dodgeSpeed);
@@ -165,6 +249,19 @@ function startDodge(c: CarState, fwdAmount: number, rightAmount: number, events:
   c.dodgePitch = f;
   // Forward flip turns about -right, a flip to the right turns about +forward.
   c.dodgeAxis = norm(add(scale(flatRight, -f), scale(flatFwd, r)));
+  // Any tilt the car already has counts toward the flip, so it turns less or more than once round.
+  c.dodgeEnd = qLook(flatFwd, v3(0, 1, 0));
+  const q = qMul(c.dodgeEnd, { x: -c.rot.x, y: -c.rot.y, z: -c.rot.z, w: c.rot.w });
+  let tilt = 2 * Math.atan2(dot(v3(q.x, q.y, q.z), c.dodgeAxis), q.w);
+  if (tilt > Math.PI) tilt -= Math.PI * 2;
+  if (tilt < -Math.PI) tilt += Math.PI * 2;
+  c.dodgeTurn = Math.PI * 2 + tilt;
+  if (c.dodgeTurn > 7.6) c.dodgeTurn -= Math.PI * 2;
+  c.dodgeLeft = c.dodgeTurn;
+  c.settling = false;
+  // Too low to turn over: hop just enough to clear the ground.
+  const low = CAR.dodgeClearance - sampleArena(c.pos.x, c.pos.y, c.pos.z, s).d;
+  if (low > 0) c.vel.y = Math.max(c.vel.y, CAR.dodgeHop * Math.min(1, low * 2));
   events.push({ type: 'dodge', car: c.id, pos: clone(c.pos) });
 }
 
@@ -246,6 +343,11 @@ export function updateCar(c: CarState, input: ControlInput, events: SimEvent[]):
     c.hasJumped = false;
     c.hasSecond = true;
     c.secondWindow = 0;
+    if (c.dodge > 0 || c.settling) {
+      // Touching down stops what is left of a flip, so the car cannot tip over its wheels.
+      c.spin = scale(c.groundNormal, dot(c.spin, c.groundNormal));
+      c.settling = false;
+    }
     c.dodge = 0;
     c.recover = 0;
   } else {
@@ -260,16 +362,8 @@ export function updateCar(c: CarState, input: ControlInput, events: SimEvent[]):
 
   if (!c.grounded) {
     if (c.dodge > 0) {
-      const elapsed = CAR.dodgeTime - c.dodge;
-      // Holding the stick against a flip cancels its pitch, as a way to stop it early.
-      const cancel = clamp(input.pitch * Math.sign(c.dodgePitch), 0, 1) * Math.abs(c.dodgePitch);
-      c.spin = scale(c.dodgeAxis, ((Math.PI * 2) / CAR.dodgeTime) * (1 - cancel));
-      if (elapsed > CAR.dodgeFlatFrom && (c.vel.y < 0 || elapsed < 0.25)) {
-        c.vel.y *= 1 - damp(CAR.dodgeFlatRate, DT);
-      }
-      c.dodge -= DT;
-      if (c.dodge <= 0) { c.dodge = 0; c.spin = scale(c.spin, 0.2); }
-    } else if (c.recover <= 0) {
+      dodging(c, input);
+    } else if (c.recover <= 0 && !(c.settling && settle(c, input))) {
       airControl(c, input);
     }
   }
@@ -297,6 +391,6 @@ export function limitCar(c: CarState): void {
   const speed = len(c.vel);
   if (speed > CAR.maxSpeed) c.vel = scale(c.vel, CAR.maxSpeed / speed);
   const spin = len(c.spin);
-  const max = c.dodge > 0 || c.recover > 0 ? 12 : CAR.maxSpin;
+  const max = c.dodge > 0 ? CAR.dodgeMaxSpin : c.recover > 0 || c.settling ? 12 : CAR.maxSpin;
   if (spin > max) c.spin = scale(c.spin, max / spin);
 }

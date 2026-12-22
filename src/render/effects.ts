@@ -156,7 +156,8 @@ export class Effects {
           this.flash(e.pos, color.clone().lerp(WHITE, 0.4), 0.18 + k * 0.2, 4 + k * 9, time);
         }
         if (k > 0.6) this.wave('sphere', e.pos, up, color.clone().lerp(WHITE, 0.3), 1.2 + k * 1.8, 0.35, 1.8, time);
-        out.shake = k * 0.5;
+        // Only a hard shot is felt. Dribbling and soft touches leave the view alone.
+        out.shake = Math.max(0, k - 0.4) * 0.8;
         break;
       }
       case 'bounce':
@@ -170,7 +171,7 @@ export class Effects {
       case 'bump':
         this.burst(e.pos, 18, 9, { color: EMBER, size: 0.045, life: 0.45, drag: 2, gravity: 9, streak: 1.3 });
         this.flash(e.pos, EMBER, 0.15, 4, time);
-        out.shake = Math.min(0.5, e.strength / 40);
+        out.shake = Math.min(0.5, Math.max(0, e.strength - 8) / 30);
         break;
       case 'jump':
         this.wave('ring', { x: e.pos.x - e.normal.x * 0.24, y: e.pos.y - e.normal.y * 0.24, z: e.pos.z - e.normal.z * 0.24 }, e.normal,
@@ -188,7 +189,6 @@ export class Effects {
         if (k < 0.12) break;
         this.wave('ring', { x: e.pos.x - e.normal.x * 0.26, y: e.pos.y - e.normal.y * 0.26, z: e.pos.z - e.normal.z * 0.26 }, e.normal, new THREE.Color(0.6, 0.7, 0.9), 0.9 + k * 1.3, 0.35, 0.35 + k * 0.6, time);
         this.burst(e.pos, Math.round(6 + k * 18), 2 + k * 3, { color: new THREE.Color(0.3, 0.34, 0.42), size: 0.12, life: 0.5, drag: 4 }, e.normal, 1);
-        out.shake = k * 0.25;
         break;
       }
       case 'pad': {

@@ -181,6 +181,90 @@ describe('jumps and dodges', () => {
     expect(m.cars[0].grounded).toBe(true);
   });
 
+  // On a keyboard W is throttle and nose-down at once, so the keys of a flip stay held after it.
+  const flips = {
+    forward: { throttle: 1, pitch: -1 }, backward: { throttle: -1, pitch: 1 },
+    right: { steer: 1, yaw: 1 }, left: { steer: -1, yaw: -1 }, roll: { roll: 1 },
+    'forward right': { throttle: 1, pitch: -1, steer: 1, yaw: 1 },
+    'backward left': { throttle: -1, pitch: 1, steer: -1, yaw: -1 },
+    'boosted forward': { throttle: 1, pitch: -1, boost: true },
+    'forward and roll': { throttle: 1, pitch: -1, roll: 1 },
+  };
+
+  it.each(Object.entries(flips))('lands a %s flip flat on its wheels at any speed and timing', (_n, keys) => {
+    let flipped = 0;
+    for (const speed of [0, 8, 14, 22]) for (const hold of [0.05, 0.2]) for (const gap of [0.05, 0.2, 0.4, 0.6, 0.65, 0.8, 1]) for (const keep of [true, false]) {
+      const m = onFloor(0, -22);
+      m.ball.active = false;
+      m.cars[0].boost = 100;
+      const c = m.cars[0];
+      c.vel = v3(0, 0, speed);
+      const at = hold + gap;
+      let dodged = false;
+      let touched = 0;
+      const label = `speed ${speed}, hold ${hold}, gap ${gap}, keys ${keep ? 'held' : 'released'}`;
+      run(m, 3, (t) => ({ ...(keep || t < at + 0.1 ? keys : {}), jump: t < hold || (t >= at && t < at + 0.08) }), (ev) => {
+        dodged ||= ev.some((e) => e.type === 'dodge');
+        if (!dodged) return;
+        expect(c.bodyContact, label).toBe(0);
+        if (c.grounded || touched) touched++;
+        if (touched) expect(upOf(c).y, label).toBeGreaterThan(0.99);
+        return touched > 40;
+      });
+      if (dodged) { flipped++; expect(touched, label).toBeGreaterThan(40); }
+    }
+    // Some late presses come after the car has landed and are plain jumps.
+    expect(flipped).toBeGreaterThan(60);
+  });
+
+  it('gets back onto its wheels after flips along and into walls', () => {
+    const s = surface();
+    for (const x of [24, 27, 30, 32, 34]) for (const [fx, fz] of [[1, 0], [0.8, 0.6], [0, 1]]) for (const keys of [flips.forward, flips.right]) {
+      const m = playing();
+      m.ball.active = false;
+      put(m, 0, v3(x, 0.3, -10), v3(fx, 0, fz), v3(0, 1, 0), v3(fx * 14, 0, fz * 14));
+      const c = m.cars[0];
+      let dodged = false;
+      let landed = false;
+      // Long enough for a car that hits the wall in mid-flip to drop back to the floor.
+      run(m, 5, (t) => ({ ...keys, jump: t < 0.15 || (t >= 0.3 && t < 0.38) }), (ev) => {
+        dodged ||= ev.some((e) => e.type === 'dodge');
+        if (!dodged || !c.grounded) return;
+        landed = true;
+        sampleArena(c.pos.x, c.pos.y, c.pos.z, s);
+        expect(dot(upOf(c), v3(s.nx, s.ny, s.nz)), `x ${x}, facing ${fx},${fz}`).toBeGreaterThan(0.85);
+        return true;
+      });
+      expect(landed, `x ${x}, facing ${fx},${fz}`).toBe(dodged);
+    }
+  });
+
+  it('gives air control back after a flip high up, once a direction is pressed again', () => {
+    const tilt = (release: boolean) => {
+      const m = onFloor();
+      put(m, 0, v3(0, 14, 0), v3(0, 0, 1));
+      run(m, 0.05);
+      run(m, 0.8, (t) => ({ pitch: -1, jump: t < 0.05 }));
+      if (release) run(m, 0.05);
+      run(m, 0.3, { pitch: -1 });
+      return forwardOf(m.cars[0]).y;
+    };
+    expect(tilt(false)).toBeGreaterThan(-0.05);
+    expect(tilt(true)).toBeLessThan(-0.3);
+  });
+
+  it('stops a flip early when the stick is held against it', () => {
+    const lowest = (pitch: number) => {
+      const m = onFloor();
+      put(m, 0, v3(0, 14, 0), v3(0, 0, 1));
+      let min = 1;
+      run(m, 0.65, (t) => ({ pitch: t < 0.1 ? -1 : pitch, jump: t < 0.05 }), () => { min = Math.min(min, upOf(m.cars[0]).y); });
+      return min;
+    };
+    expect(lowest(-1)).toBeLessThan(-0.9);
+    expect(lowest(1)).toBeGreaterThan(-0.3);
+  });
+
   it('double jumps when the stick is inside the deadzone', () => {
     const m = onFloor();
     run(m, 0.1, { jump: true });
