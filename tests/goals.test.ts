@@ -1,0 +1,155 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { FIRES, sunGate } from '../src/render/goals/sungate';
+import { insideShape } from '../src/render/goals/inside';
+import { mouthEdge } from '../src/render/goals/parts';
+import { danger, GoalReactions, SHOW } from '../src/render/goals/reactions';
+import { ARENA, BALL } from '../src/sim/constants';
+import { sampleArena } from '../src/sim/arena';
+import { v3 } from '../src/sim/math';
+
+const { goalHalfWidth: GW, goalHeight: GH, halfLength: L } = ARENA;
+/** How far a point in goal space is from the nearest surface that cars and the ball touch. Outside it is negative. */
+const room = ([x, y, z]: number[]) => sampleArena(x, y, L + z, { d: 0, nx: 0, ny: 0, nz: 0 }).d;
+
+/** Points all over the surface of a shape. */
+function points(g: THREE.BufferGeometry, fine = 6): number[][] {
+  const p = (g.index ? g.toNonIndexed() : g).getAttribute('position');
+  const out: number[][] = [];
+  const at = (i: number) => [p.getX(i), p.getY(i), p.getZ(i)];
+  for (let i = 0; i < p.count; i += 3) {
+    const [a, b, c] = [at(i), at(i + 1), at(i + 2)];
+    for (let u = 0; u <= fine; u++) for (let v = 0; v <= fine - u; v++) {
+      const [s, t] = [u / fine, v / fine];
+      out.push(a.map((n, k) => n * (1 - s - t) + b[k] * s + c[k] * t));
+    }
+  }
+  return out;
+}
+const SOLID = { 'lit edge': mouthEdge(), 'sun gate': sunGate() };
+
+describe('shape of the goals', () => {
+  it('has a lit edge exactly around the opening the ball fits through', () => {
+    const all = points(SOLID['lit edge']);
+    const beside = all.filter(([, y]) => y < GH - 0.01);
+    expect(Math.min(...beside.map(([x]) => Math.abs(x)))).toBeCloseTo(GW, 5);
+    expect(Math.min(...all.filter(([x]) => Math.abs(x) < GW - 0.01).map(([, y]) => y))).toBeCloseTo(GH, 5);
+    expect(Math.min(...all.map(([, y]) => y))).toBeCloseTo(0, 5);
+    // The same edge in the physics: just inside of it the way is free, and just outside there is a wall.
+    const before = (x: number, y: number) => room([x, y, -0.02]);
+    for (const y of [1, 3, 5]) { expect(before(GW - 0.3, y)).toBeGreaterThan(0.25); expect(before(GW + 0.05, y)).toBeLessThan(0.05); }
+    for (const x of [-7, 0, 7]) { expect(before(x, GH - 0.3)).toBeGreaterThan(0.25); expect(before(x, GH + 0.05)).toBeLessThan(0.05); }
+  });
+
+  it.each(Object.entries(SOLID))('keeps the %s out of the field and the opening', (_, shape) => {
+    const inTheWay = points(shape).filter((p) => p[2] < 0 || room(p) > 0.002);
+    expect(inTheWay.slice(0, 3)).toEqual([]);
+  });
+
+  it('has an inside where cars touch it', () => {
+    const g = insideShape();
+    const p = g.getAttribute('position');
+    for (let i = 0; i < p.count; i++) expect(Math.abs(room([p.getX(i), p.getY(i), p.getZ(i)]))).toBeLessThan(0.002);
+    // Between its corners a curve is made of flat pieces.
+    expect(Math.max(...points(g).map((q) => Math.abs(room(q))))).toBeLessThan(0.03);
+    // It reaches from the lit edge to the back wall, and closes the goal on all sides.
+    g.computeBoundingBox();
+    const { min, max } = g.boundingBox!;
+    expect(min.toArray().map((n) => +n.toFixed(2))).toEqual([-GW, 0, 0.16]);
+    expect(max.toArray().map((n) => +n.toFixed(2))).toEqual([GW, GH, ARENA.goalDepth]);
+  });
+
+  it('measures the pattern inside in meters, so that nothing is stretched', () => {
+    const g = insideShape().toNonIndexed();
+    const [p, uv] = [g.getAttribute('position'), g.getAttribute('uv')];
+    const v = (i: number) => new THREE.Vector3().fromBufferAttribute(p as THREE.BufferAttribute, i);
+    for (let i = 0; i < p.count; i++) {
+      const j = i % 3 === 2 ? i - 2 : i + 1;
+      const real = v(i).distanceTo(v(j));
+      const drawn = Math.hypot(uv.getX(i) - uv.getX(j), uv.getY(i) - uv.getY(j));
+      if (real > 0.05) expect(Math.abs(drawn / real - 1), `${v(i).toArray()} to ${v(j).toArray()}`).toBeLessThan(0.25);
+    }
+  });
+
+  it('burns its fires above the pylons', () => {
+    for (const [x, y] of FIRES) expect(Math.max(...points(SOLID['sun gate'], 1).filter((p) => Math.abs(p[0] - x) < 0.8).map((p) => p[1]))).toBeCloseTo(y, 0);
+  });
+});
+
+describe('danger', () => {
+  const ball = (x: number, z: number, vx: number, vz: number, y = BALL.radius) => ({ active: true, pos: v3(x, y, z), vel: v3(vx, 0, vz) }) as Parameters<typeof danger>[0];
+
+  it('grows as a shot gets closer, at the goal it flies to', () => {
+    const near = [10, 25, 35, 45, 50].map((z) => danger(ball(2, z, 0, 25), 1));
+    expect([...near].sort((a, b) => a - b)).toEqual(near);
+    expect(near[0]).toBeLessThan(0.4);
+    expect(near[4]).toBe(1);
+    expect(danger(ball(2, 45, 0, 25), -1)).toBe(0);
+    expect(danger(ball(2, -45, 0, -25), -1)).toBeCloseTo(near[3], 10);
+  });
+
+  it('is none for a ball that rests, flies away, misses or is out of play', () => {
+    expect(danger(ball(0, 48, 0, 0), 1)).toBe(0);
+    expect(danger(ball(0, 48, 0, -20), 1)).toBe(0);
+    expect(danger(ball(20, 40, 5, 20), 1)).toBe(0);
+    expect(danger(ball(0, 45, 0, 25, 14), 1)).toBe(0);
+    expect(danger({ ...ball(0, 48, 0, 20), active: false }, 1)).toBe(0);
+  });
+});
+
+describe('reactions', () => {
+  const blue = new THREE.Color(0, 0, 1);
+  const away = { active: false, pos: v3(), vel: v3() } as Parameters<typeof danger>[0];
+  const shot = { active: true, pos: v3(0, 1, 45), vel: v3(0, 0, 25) } as Parameters<typeof danger>[0];
+  const copy = (r: GoalReactions) => structuredClone({ near: r.uniforms.uNear.value, run: r.uniforms.uRun.value, age: r.uniforms.uAge.value, turn: r.uniforms.uTurn.value });
+
+  it('makes one goal livelier, and calms down when the danger is over', () => {
+    const r = new GoalReactions();
+    for (let i = 0; i < 30; i++) r.update(1 / 60, shot);
+    const { near, run } = copy(r);
+    expect(near[1]).toBeGreaterThan(0.9);
+    expect(near[0]).toBe(0);
+    expect(run[1]).toBeGreaterThan(run[0] * 2);
+    for (let i = 0; i < 180; i++) r.update(1 / 60, away);
+    expect(copy(r).near[1]).toBeLessThan(0.01);
+  });
+
+  it('puts on the show at the goal where the ball went in, and ends it by itself', () => {
+    const r = new GoalReactions();
+    r.score(v3(3, 2, -(L + 1)), blue);
+    const u = r.uniforms;
+    expect(u.uAge.value[0]).toBe(0);
+    expect(u.uAge.value[1]).toBeGreaterThan(SHOW);
+    expect(u.uShow.value[0]).toEqual(blue);
+    // Goal space is turned round at that end.
+    expect(u.uBlast.value[0].toArray()).toEqual([-3, 2, 1]);
+    for (let i = 0; i < SHOW * 60 + 1; i++) r.update(1 / 60, away);
+    expect(u.uAge.value[0]).toBeGreaterThan(SHOW);
+  });
+
+  it('runs on game time: a pause stops it, and slow motion slows it', () => {
+    const r = new GoalReactions();
+    r.score(v3(0, 1, L + 1), blue);
+    r.update(0.5, shot);
+    const before = copy(r);
+    for (let i = 0; i < 50; i++) r.update(0, shot);
+    expect(copy(r)).toEqual(before);
+    r.update(0.01, shot);
+    expect(copy(r).age[1]).toBeCloseTo(0.51, 10);
+  });
+
+  it('is over at once when it is calmed', () => {
+    const r = new GoalReactions();
+    r.score(v3(0, 1, L + 1), blue);
+    for (let i = 0; i < 30; i++) r.update(1 / 60, shot);
+    r.calm();
+    expect(copy(r)).toMatchObject({ near: [0, 0] });
+    expect(Math.min(...copy(r).age)).toBeGreaterThan(SHOW);
+  });
+
+  it('ignores explosions elsewhere in the field', () => {
+    const r = new GoalReactions();
+    r.score(v3(0, 1, 5), blue);
+    expect(Math.min(...copy(r).age)).toBeGreaterThan(SHOW);
+  });
+});

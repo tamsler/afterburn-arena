@@ -128,6 +128,7 @@ export class Effects {
     for (const h of this.helix) h.last = null;
     this.nextRing.fill(0);
     this.confettiUntil = -1;
+    this.arena.goals.calm();
   }
 
   dispose(): void {
@@ -293,6 +294,11 @@ export class Effects {
         EXPLODE[by === null ? ORIGINAL.blast : this.looks[by].blast](this.kit, e.pos, color);
         out.soil = this.thrown;
         this.arena.celebrate(color);
+        this.arena.goals.score(e.pos, color);
+        // Sparks fly from the fires as the show reaches them.
+        for (const at of this.arena.goals.fires(e.pos)) {
+          for (const wait of [0.9, 1.7]) this.later.push({ at: time + wait, stage: () => this.burst(at, 60, 15, { color: color.clone().multiplyScalar(1.8), size: 0.17, life: 1.3, drag: 1, gravity: -9, streak: 0.7 }, up, 0.5) });
+        }
         this.confettiUntil = time + 2.2;
         this.confettiColor = color;
         out.shake = 1;

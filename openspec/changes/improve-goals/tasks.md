@@ -2,14 +2,14 @@
 
 ## 1. Common parts
 
-- [ ] 1.1 Add the goals with the lit edge of the mouth, the shared materials and the inside that follows the physics, and verify with a test that the edge matches the opening in `src/sim`, that the inside lies on the surface the physics use, and that no part stands in the opening or in the field
-- [ ] 1.2 Show the goal that belongs to the arena, make the glass clearer around it, and verify that a change of arena builds no new shaders while a goal is in view
+- [x] 1.1 Add the goals with the lit edge of the mouth, the shared materials and the inside that follows the physics, and verify with a test that the edge matches the opening in `src/sim`, that the inside lies on the surface the physics use, and that no part stands in the opening or in the field
+- [x] 1.2 Show the goal that belongs to the arena, make the glass clearer around it, and verify that a change of arena builds no new shaders while a goal is in view
 
 ## 2. Dunes
 
-- [ ] 2.1 Build the sun gate with pylons, carvings, sun disc, fire and cloth, without stretched patterns or flickering surfaces, and verify it with pictures of both ends from near, far, the side and inside
-- [ ] 2.2 Make lights react to an approaching ball, and add the show after a goal: the carvings light up from the ground, the fire shoots up, the disc turns, and the cloth billows
-- [ ] 2.3 Verify with tests that the reactions work in replays, stand still during a pause, are gone at the next kickoff, and are not started from the "Your car" screen
+- [x] 2.1 Build the sun gate with pylons, carvings, sun disc, fire and cloth, without stretched patterns or flickering surfaces, and verify it with pictures of both ends from near, far, the side and inside
+- [x] 2.2 Make lights react to an approaching ball, and add the show after a goal: the carvings light up from the ground, the fire shoots up, the disc turns, and the cloth billows
+- [x] 2.3 Verify with tests that the reactions work in replays, stand still during a pause, are gone at the next kickoff, and also run with the goal explosion on the "Your car" screen
 
 ## 3. First verdict
 

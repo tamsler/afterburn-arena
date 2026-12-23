@@ -35,7 +35,7 @@ A bright edge marks exactly the opening that the physics know. Everything that d
 
 ### All goals are built at the start
 
-The shapes of all four designs are made while the game loads, and changing the arena shows one and hides the others. All solid parts share one material. Color, gloss, light and the moment at which a light pulses are stored in the shape. The insides share a second material, which reads the pattern from the theme. No lights are added.
+The shapes of all four designs are made while the game loads, and changing the arena shows one and hides the others. All solid parts share one material. Color, gloss, light and the moment at which a light pulses are stored in the shape. The insides share a second material, which draws the pattern of the current arena. No lights are added.
 
 Tests look at a goal in every arena, because a shader for something hidden is only built when it is first seen.
 
@@ -47,7 +47,7 @@ The physics round the edges of the back wall with a radius of 2 m, while today's
 
 How excited a goal is depends on where the ball is and how it moves, taken from the frame that is drawn. The show starts with the goal event and knows at which end it happened. Both therefore work in replays, in slow motion and during a pause, and are cleared along with the other effects. The show uses the color of the team that scored.
 
-A goal explosion on the "Your car" screen takes place at midfield and does not start a show.
+The goal explosion on the "Your car" screen takes place in a goal, so it starts the show as well, in the arena the player has chosen.
 
 ### One goal first
 

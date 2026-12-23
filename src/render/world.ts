@@ -98,6 +98,7 @@ export class World {
     this.scene.add(this.hemisphere, ...this.lamps);
     this.theme = this.light(arena);
     this.arena = new ArenaView({ crowd: QUALITY[quality].crowd });
+    this.arena.goals.show(arena);
     this.scene.add(this.arena.group, this.ball.group);
     this.buildComposer();
     window.addEventListener('resize', () => this.resize());
@@ -129,6 +130,7 @@ export class World {
     this.theme = this.light(id);
     this.bloom.threshold = this.theme.bloomFrom;
     this.lens.uniforms.uVignette.value = this.theme.vignette;
+    this.arena.goals.show(id);
     this.effects?.sweep();
   }
 
@@ -271,7 +273,7 @@ export class World {
     frame.cars.forEach((c, i) => { this.cars[i].update(c, dt, frame.time); this.cars[i].group.updateMatrixWorld(true); });
     this.ball.update(frame, dt);
     this.effects!.update(frame, dt, this.camera.position, this.ball.color);
-    this.arena.update(frame.time, dt, frame.pads);
+    this.arena.update(frame, dt);
 
     this.pulse *= Math.exp(-dt * 3.2);
     this.flash.multiplyScalar(Math.exp(-dt * 5));

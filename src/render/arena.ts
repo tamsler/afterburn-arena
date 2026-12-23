@@ -3,6 +3,8 @@ import { floorCurve, outlinePoints } from '../sim/arena';
 import { ARENA } from '../sim/constants';
 import { createPads } from '../sim/pads';
 import type { Team } from '../sim/types';
+import type { Frame } from '../replay/frame';
+import { Goals } from './goals/goals';
 import { GLSL, TEAM_COLOR } from './palette';
 import { GLOW, GLOWING, theme } from './theme';
 
@@ -38,6 +40,7 @@ export class ArenaView {
     uHitPower: { value: [0, 0, 0, 0] },
   };
   private hitIndex = 0;
+  readonly goals: Goals;
   private crowd: THREE.InstancedMesh | null = null;
   /** Kept when the size of the crowd changes. */
   private readonly crowdMaterial = this.buildCrowdMaterial();
@@ -52,7 +55,8 @@ export class ArenaView {
   constructor(options: ArenaOptions) {
     this.padLevel = this.pads.map(() => 1);
     this.group.add(this.floor(), this.walls(), this.ceilingGrid(), this.sky());
-    for (const end of [-1, 1]) this.group.add(this.goal(end as 1 | -1));
+    this.goals = new Goals(this.shared, [this.goal(-1), this.goal(1)]);
+    this.group.add(this.goals.group);
     this.stands();
     this.lightRig();
     this.buildPads();
@@ -225,11 +229,16 @@ export class ArenaView {
           float e = hexEdge(vUv / 2.1);
           float hex = 1.0 - smoothstep(0.015, 0.02 + fwidth(vUv.x) * 0.7, e);
           float close = 1.0 - smoothstep(14.0, 60.0, length(vView));
+          // The glass is clear around the goals, so that they can be seen behind it.
+          float clearing = step(${(L - 4).toFixed(1)}, abs(vPos.z)) * (1.0 - smoothstep(12.5, 15.5, abs(vPos.x))) * (1.0 - smoothstep(10.5, 14.0, vPos.y));
+          low *= 1.0 - 0.9 * clearing;
+          hex *= 1.0 - 0.85 * clearing;
 
           float glow = hex * (0.05 + 0.24 * low + 0.10 * high) * (0.3 + 0.7 * close);
           // A bright rail where the wall leaves the floor curve and where it meets the ceiling.
           float rail = line(vPos.y - 4.0, 0.045) * 0.9 + line(vPos.y - ${(H - R).toFixed(1)}, 0.05) * 0.7;
           rail *= 0.65 + 0.35 * sin(vUv.x * 0.35 - uTime * 2.2);
+          rail *= 1.0 - clearing;
           vec3 c = team * (glow + rail * 1.5);
 
           // Rings spreading from where the ball struck.
@@ -310,9 +319,7 @@ export class ArenaView {
     for (const sx of [-1, 1]) panel(GD, GH, (m) => { m.position.set(sx * GW, GH / 2, mid); m.rotation.y = Math.PI / 2; });
     panel(GW * 2, GD, (m) => { m.position.set(0, GH, mid); m.rotation.x = Math.PI / 2; });
 
-    // Glowing frame, just outside the opening.
-    const t = 0.16;
-    const bright = new THREE.MeshBasicMaterial({ color: color.clone().multiplyScalar(3.4) });
+    // Frame behind the lit edge of the mouth.
     const casing = new THREE.MeshStandardMaterial({ color: 0x10141c, metalness: 0.9, roughness: 0.35 });
     const bar = (w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material) => {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
@@ -321,10 +328,8 @@ export class ArenaView {
     };
     const z = end * (L + 0.05);
     for (const sx of [-1, 1]) {
-      bar(t, GH + t, t, sx * (GW + t / 2), (GH + t) / 2, z, bright);
       bar(0.5, GH + 0.7, 0.4, sx * (GW + 0.45), (GH + 0.7) / 2, z + end * 0.3, casing);
     }
-    bar(GW * 2 + t * 2, t, t, 0, GH + t / 2, z, bright);
     bar(GW * 2 + 1.4, 0.5, 0.4, 0, GH + 0.5, z + end * 0.3, casing);
     return group;
   }
@@ -617,15 +622,16 @@ export class ArenaView {
   }
 
   /** End a celebration at once. */
-  calm(): void { this.shared.uExcite.value = 0; this.shared.uFlash.value.setRGB(0, 0, 0); }
+  calm(): void { this.shared.uExcite.value = 0; this.shared.uFlash.value.setRGB(0, 0, 0); this.goals.calm(); }
 
   celebrate(color: THREE.Color): void {
     this.shared.uExcite.value = 1;
     this.shared.uFlash.value.copy(color).multiplyScalar(0.9);
   }
 
-  update(time: number, dt: number, pads: boolean[]): void {
+  update({ time, pads, ball }: Frame, dt: number): void {
     this.shared.uTime.value = time;
+    this.goals.update(dt, ball);
     this.shared.uExcite.value *= Math.exp(-dt * 0.32);
     this.shared.uFlash.value.multiplyScalar(Math.exp(-dt * 2.6));
     const excite = this.shared.uExcite.value;

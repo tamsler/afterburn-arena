@@ -36,7 +36,7 @@ None.
 ## Impact
 
 - New `src/render/goals.ts`, or a folder with one file for each design. The goal code in `src/render/arena.ts` is removed, and the glass there becomes clearer around the goals.
-- `src/render/theme.ts` says which goal belongs to an arena. `world.ts` and `effects.ts` pass on the ball and the goals that are scored.
+- `world.ts` and `effects.ts` pass on the ball and the goals that are scored.
 - No changes to `src/sim`, `src/bots`, `src/practice` or `src/audio`. Saved settings and results stay valid.
 - No new dependencies, and no image or model files.
 - Published as version 1.4.0.
