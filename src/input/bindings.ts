@@ -67,10 +67,18 @@ function printed(code: string, character: unknown): string | null {
   return [...upper].length === 1 ? upper : character;
 }
 
+/** Keys that work besides the chosen ones, unless the player gives them an action of their own. */
+const EXTRA: Record<string, { action: Action; sign: string }> = {
+  ArrowUp: { action: 'forward', sign: '↑' }, ArrowDown: { action: 'back', sign: '↓' },
+  ArrowLeft: { action: 'left', sign: '←' }, ArrowRight: { action: 'right', sign: '→' },
+  Escape: { action: 'pause', sign: 'Esc' },
+};
+
 /** What came of choosing a control: other actions that moved in exchange, or the one that was in the way. */
 export type Outcome = { ok: true; moved: Action[] } | { ok: false; blocked: Action };
 
-const KEY = 'afterburn-arena:controls';
+/** Where the choices are stored. */
+export const CONTROLS_KEY = 'afterburn-arena:controls';
 
 export class Bindings {
   private keys!: Record<Action, string>;
@@ -92,6 +100,21 @@ export class Bindings {
   /** All actions of a key. Only driving and pitching can be two at once. */
   onKey(code: string): Action[] { return ALL.filter((a) => this.keys[a] === code); }
   onButton(n: number): PadAction | undefined { return PAD_ALL.find((a) => this.pad[a] === n); }
+
+  /** All actions of a key, chosen or extra. */
+  actions(code: string): Action[] {
+    const chosen = this.onKey(code);
+    const extra = Object.hasOwn(EXTRA, code) ? EXTRA[code].action : null;
+    if (chosen.length || !extra) return chosen;
+    // An arrow does what the driving key does, which may include pitch.
+    return isDrive(extra) ? this.onKey(this.keys[extra]) : [extra];
+  }
+
+  /** The key that does the same as the chosen one, or nothing if there is none. */
+  extra(a: Action): string {
+    const code = Object.keys(EXTRA).find((c) => this.keys[a] !== c && this.actions(c).includes(a));
+    return code ? EXTRA[code].sign : '';
+  }
 
   /** The name of an action's control, for display. */
   label(device: Device, a: Action): string {
@@ -137,8 +160,18 @@ export class Bindings {
   /** Load the player's choices. Anything missing, invalid or blocked falls back. */
   static load(): Bindings {
     const b = new Bindings();
-    try { b.restore(JSON.parse(localStorage.getItem(KEY) ?? '{}')); } catch { /* Storage is blocked or damaged: use the defaults. */ }
+    try { b.restore(JSON.parse(localStorage.getItem(CONTROLS_KEY) ?? '{}')); } catch { /* Storage is blocked or damaged: use the defaults. */ }
     return b;
+  }
+
+  /** Take over what was chosen in another tab, so that a later change here does not undo it. */
+  adopt(stored: string | null): void {
+    try {
+      const saved = JSON.parse(stored ?? 'null');
+      if (!saved) return;
+      this.reset();
+      this.restore(saved);
+    } catch { /* Damaged: keep what is in use. */ }
   }
 
   /**
@@ -163,6 +196,6 @@ export class Bindings {
 
   save(): void {
     const { keys, pad, names } = this;
-    try { localStorage.setItem(KEY, JSON.stringify({ keys, pad, names })); } catch { /* Kept until the page is closed. */ }
+    try { localStorage.setItem(CONTROLS_KEY, JSON.stringify({ keys, pad, names })); } catch { /* Kept until the page is closed. */ }
   }
 }

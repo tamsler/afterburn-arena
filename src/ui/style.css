@@ -136,6 +136,10 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #02030a; }
 .keys button, .keys .fixed { display: block; width: 100%; padding: 2px 9px; border: 1px solid transparent; border-radius: 4px; font: inherit; font-weight: 600; line-height: 19px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .keys button { background: rgba(140, 170, 230, 0.14); color: inherit; cursor: pointer; }
 .keys .fixed { color: var(--dim); font-weight: 500; }
+/* A second key that always works, inside the button of the chosen one. */
+#menu .keys td { position: relative; }
+.keys .also { position: absolute; right: 14px; top: 50%; translate: 0 -50%; color: var(--dim); font-size: 14px; pointer-events: none; }
+.keys button.waiting + .also { display: none; }
 .keys tr.focus { background: rgba(140, 170, 230, 0.13); }
 .keys button.focus { border-color: #fff; background: rgba(60, 90, 170, 0.75); }
 .keys button.waiting { color: #10131f; background: #ffd76a; border-color: #ffd76a; }

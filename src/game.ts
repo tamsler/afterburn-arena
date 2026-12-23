@@ -2,7 +2,7 @@ import { clockTicks } from './audio/mix';
 import { Sound, type Scene } from './audio/sound';
 import { loadBests, recordBest } from './bests';
 import { Bots } from './bots/bots';
-import { Bindings } from './input/bindings';
+import { Bindings, CONTROLS_KEY } from './input/bindings';
 import { Input, type MenuKey } from './input/input';
 import { FixedLoop } from './loop';
 import { FreePlay } from './practice/free';
@@ -92,6 +92,12 @@ export class Game {
       device: (d) => { this.hud.setDevice(d); this.menu.setDevice(d); },
       blur: () => this.pause(),
       skip: () => { if (this.playback && !this.paused) this.finishReplay(); },
+    });
+    // Sent only to the other tabs of the game when one of them saves.
+    window.addEventListener('storage', (e) => {
+      if (e.key !== CONTROLS_KEY) return;
+      this.bindings.adopt(e.newValue);
+      this.menu.name();
     });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     this.menu.setDevice('keyboard');

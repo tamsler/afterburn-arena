@@ -127,6 +127,35 @@ describe('saved controls', () => {
   });
 });
 
+describe('second keys', () => {
+  const extras = (b: Bindings) => Object.fromEntries(ALL.filter((a) => b.extra(a)).map((a) => [a, b.extra(a)]));
+  it('are the arrows for driving, with pitch on the same key, and Esc', () => {
+    expect(extras(new Bindings())).toEqual({ forward: '↑', back: '↓', left: '←', right: '→', noseDown: '↑', noseUp: '↓', pause: 'Esc' });
+  });
+  it('are not shown for a key that is chosen itself, or has another use', () => {
+    const b = new Bindings();
+    b.setKey('forward', 'ArrowUp');
+    b.setKey('boost', 'ArrowLeft');
+    b.setKey('noseUp', 'KeyT');
+    expect(extras(b)).toEqual({ back: '↓', right: '→', pause: 'Esc' });
+  });
+});
+
+describe('another tab', () => {
+  it('hands over its choices, and damaged ones change nothing', () => {
+    const [b, other] = [new Bindings(), new Bindings()];
+    b.setKey('camera', 'KeyV');
+    other.setKey('forward', 'ArrowUp');
+    let stored = '';
+    vi.stubGlobal('localStorage', { getItem: () => stored, setItem: (_: string, v: string) => { stored = v; } });
+    other.save();
+    b.adopt(stored);
+    expect([b.key('forward'), b.key('noseDown'), b.key('camera')]).toEqual(['ArrowUp', 'ArrowUp', 'KeyL']);
+    for (const bad of [null, 'null', '{', '']) b.adopt(bad);
+    expect(b.key('forward')).toBe('ArrowUp');
+  });
+});
+
 describe('names', () => {
   it('show the character printed on the key, also after a reload', () => {
     storage(null);

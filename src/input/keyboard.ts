@@ -1,11 +1,6 @@
 import type { ControlInput } from '../sim/types';
 import { Bindings, type Action } from './bindings';
 
-/** Keys that work besides the chosen ones, unless the player gives them an action of their own. */
-const EXTRA: Record<string, Action> = {
-  ArrowUp: 'forward', ArrowDown: 'back', ArrowLeft: 'left', ArrowRight: 'right', Escape: 'pause',
-};
-
 export class Keyboard {
   private readonly down = new Set<string>();
   private axisSteer = 0;
@@ -14,13 +9,7 @@ export class Keyboard {
   constructor(private readonly bindings = new Bindings()) {}
 
   /** All actions of a key, chosen or extra. */
-  actions(code: string): Action[] {
-    const chosen = this.bindings.onKey(code);
-    const extra = EXTRA[code];
-    if (chosen.length || !extra) return chosen;
-    // An arrow does what the driving key does, which may include pitch.
-    return extra === 'forward' || extra === 'back' ? this.bindings.onKey(this.bindings.key(extra)) : [extra];
-  }
+  actions(code: string): Action[] { return this.bindings.actions(code); }
 
   /** Returns the actions of a new press, or none for repeats and unused keys. */
   press(code: string, repeat = false): Action[] {

@@ -10,6 +10,7 @@ Fly where you point, stay on the walls, and hear every arena.
 - **Driving on walls:** at about 40% of top speed or more, the car holds its height along a wall. Slow down and it sinks, then falls. At full boost it no longer gets thrown off where the wall meets the ceiling.
 - **Sand and snow** have sounds of their own: sand hisses in Dunes, and packed snow creaks in Aurora.
 - **The show after a goal** can be heard, also in the replay: an electric charge in Neon, snapping banners and a beeping display in Daylight, roaring fire in Dunes, and cracking ice with clear tones in Aurora.
+- **Controls** now shows that the arrow keys drive too. A key you change is also used in other open tabs of the game. Before, such a tab still showed the old keys, and changing one there undid your choices.
 
 ## 1.4.0
 

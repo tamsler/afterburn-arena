@@ -70,7 +70,7 @@ const LABEL: { [K in keyof Settings]: (v: Settings[K]) => string } = {
 const ROWS = Object.keys(ACTIONS) as Action[];
 const DEVICES = ['keyboard', 'gamepad'] as const;
 const RESET = 'Reset to defaults';
-const NOTE = 'To flip, hold a direction and press jump in the air. Arrow keys also drive, the left mouse button also boosts, and Esc always pauses. On a gamepad, hold powerslide in the air to roll with the stick.';
+const NOTE = 'To flip, hold a direction and press jump in the air. The left mouse button also boosts. On a gamepad, hold powerslide in the air to roll with the stick.';
 
 /** Only for the mouse: a key pressed on it would also choose the row in focus. */
 const VERSION_LINK = `<a class="version" href="${NOTES_URL}" target="_blank" rel="noopener" tabindex="-1" title="What is new${COMMIT && ` (build ${COMMIT})`}">v${VERSION}</a>`;
@@ -271,13 +271,17 @@ export class Menu {
 
   private cell(a: Action, d: Device): string {
     if (d === 'gamepad' && !hasButton(a)) return `<span class="fixed">${ACTIONS[a].pad}</span>`;
-    return `<button type="button" tabindex="-1" data-device="${d}" data-name="${a}" data-of="${d}"></button>`;
+    return `<button type="button" tabindex="-1" data-device="${d}" data-name="${a}" data-of="${d}"></button>${d === 'keyboard' ? `<span class="also" data-also="${a}"></span>` : ''}`;
   }
 
-  /** Write the names of controls. A key can carry any character, so they are set as text and never as HTML. */
-  private name(): void {
+  /** Write the names of controls, also after they changed elsewhere. A key can carry any character, so they are set as text and never as HTML. */
+  name(): void {
     this.root.querySelectorAll<HTMLElement>('[data-name]').forEach((e) => {
       e.textContent = this.bindings.label(e.dataset.of as Device, e.dataset.name as Action);
+    });
+    this.root.querySelectorAll<HTMLElement>('[data-also]').forEach((e) => {
+      const extra = this.bindings.extra(e.dataset.also as Action);
+      e.textContent = extra && `or ${extra}`;
     });
     this.root.querySelectorAll<HTMLElement>('[data-play]').forEach((e) => {
       e.textContent = usedByMenus(this.bindings, e.dataset.play as Device, 'mute') ? ' during play' : '';

@@ -73,11 +73,15 @@ Nose down and nose up SHALL start on the keys for driving forward and reversing.
 - **THEN** S tips the nose down and W raises it, while W still drives forward
 
 ### Requirement: Fixed controls
-Some controls SHALL work whatever the player has chosen: arrow keys, W, A, S, D, Enter, Space and Esc in menus, Esc to pause, and on a gamepad the D-pad, left stick, A and B in menus and the left stick for steering and pitch. During play the arrow keys SHALL also drive and steer, and the left mouse button SHALL also boost, except that an arrow key assigned to an action does only that.
+Some controls SHALL work whatever the player has chosen: arrow keys, W, A, S, D, Enter, Space and Esc in menus, Esc to pause, and on a gamepad the D-pad, left stick, A and B in menus and the left stick for steering and pitch. During play the arrow keys SHALL also drive and steer, and the left mouse button SHALL also boost, except that an arrow key assigned to an action does only that. The Controls screen SHALL show these second keys next to the chosen ones.
 
 #### Scenario: Finding the way back
 - **WHEN** the player has changed every control and wants to undo it
 - **THEN** Esc pauses the match, and the menu with "Reset to defaults" can be reached and used with the keys that menus always use
+
+#### Scenario: Seeing the second keys
+- **WHEN** the player opens the Controls screen with default controls
+- **THEN** driving and steering show W, S, A and D together with the arrow keys, and pause shows P together with Esc
 
 #### Scenario: Arrow key with an action of its own
 - **WHEN** the player assigns the up arrow to boost
@@ -103,6 +107,10 @@ The game SHALL remember the chosen controls between visits, and SHALL offer a wa
 #### Scenario: Reloading the page
 - **WHEN** the player changes controls and reloads the page
 - **THEN** the changed controls are still in effect
+
+#### Scenario: Two open tabs
+- **WHEN** the game is open in two tabs and the player changes a control in one of them
+- **THEN** the other tab uses and shows it too, and a later change there does not undo it
 
 #### Scenario: Reset to defaults
 - **WHEN** the player chooses "Reset to defaults" and confirms

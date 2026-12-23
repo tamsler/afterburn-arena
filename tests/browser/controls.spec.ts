@@ -217,6 +217,28 @@ test('passes over controls that are fixed, also with the mouse', async ({ page }
   await expect(page.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
 });
 
+test('keeps two open tabs in step, and shows the arrows that drive as well', async ({ page, context }) => {
+  await open(page);
+  const second = await context.newPage();
+  await open(second);
+  const shown = (p: Page) => p.locator('.keys tr[data-row="0"] td, .keys tr[data-row="2"] td').allInnerTexts().then((t) => t.map((x) => x.replace(/\s+/g, ' ')).filter((x) => !/stick|RT/i.test(x)));
+  expect(await shown(page)).toEqual(['W or ↑', 'A or ←']);
+  await second.bringToFront();
+  for (const [a, k] of [['forward', 'ArrowUp'], ['left', 'ArrowLeft']]) await assign(second, a, k);
+  expect(await shown(second)).toEqual(['Up arrow', 'Left arrow']);
+  await page.bringToFront();
+  await expect(cell(page, 'forward')).toHaveText('Up arrow');
+  expect(await shown(page)).toEqual(['Up arrow', 'Left arrow']);
+  // A change here keeps the ones from the other tab.
+  await assign(page, 'camera', 'KeyC');
+  await second.bringToFront();
+  await expect(cell(second, 'camera')).toHaveText('C');
+  await second.reload();
+  await second.getByRole('button', { name: 'Controls' }).click();
+  await expect(cell(second, 'camera')).toHaveText('C');
+  await expect(cell(second, 'forward')).toHaveText('Up arrow');
+});
+
 test('shows the character printed on the key', async ({ page }) => {
   await open(page);
   await cell(page, 'boost').click();
