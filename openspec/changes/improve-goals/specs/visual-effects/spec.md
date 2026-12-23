@@ -13,12 +13,16 @@ Goals SHALL react to play. They SHALL NOT change how anything moves.
 
 #### Scenario: Goal replay
 - **WHEN** the goal is replayed in slow motion
-- **THEN** the same show runs again, slowed down
+- **THEN** the same show runs again, slowed down, until the replay ends
 
 #### Scenario: Pause
 - **WHEN** play is paused during the show
 - **THEN** the show stands still
 
 #### Scenario: Next kickoff
-- **WHEN** play goes on after a goal
+- **WHEN** the next kickoff or training shot begins
 - **THEN** both goals look as they did before
+
+#### Scenario: Goal in free play
+- **WHEN** the ball returns after a goal and play goes on at once
+- **THEN** the show runs to its end and does not repeat

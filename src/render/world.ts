@@ -252,7 +252,7 @@ export class World {
   /** Take back a goal that was only a preview: the celebration, and what it did to the floor. */
   calm(): void { this.arena.calm(); this.effects?.cleanFloor(); }
 
-  clearEffects(): void { this.effects?.clear(); this.pulse = 0; this.flash.setRGB(0, 0, 0); }
+  clearEffects(): void { this.effects?.clear(); this.arena.goals.calm(); this.pulse = 0; this.flash.setRGB(0, 0, 0); }
 
   /**
    * Draw one frame. `dt` is game time, which stops when paused and slows in replays.

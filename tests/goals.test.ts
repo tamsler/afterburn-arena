@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { Goals } from '../src/render/goals/goals';
 import { iceCrown, SNOW } from '../src/render/goals/icecrown';
 import { neonGate } from '../src/render/goals/neongate';
 import { stadiumGoal } from '../src/render/goals/stadium';
 import { FIRES, sunGate } from '../src/render/goals/sungate';
-import { cracks, insideShape, LOOSE } from '../src/render/goals/inside';
+import { cracks, insideMaterial, insideShape, LOOSE } from '../src/render/goals/inside';
 import { KINDS, mouthEdge } from '../src/render/goals/parts';
 import { danger, GoalReactions, SHOW } from '../src/render/goals/reactions';
 import { ARENA, BALL } from '../src/sim/constants';
@@ -52,6 +53,28 @@ describe('shape of the goals', () => {
   it('has nothing solid behind the cloth where it billows', () => {
     const beside = [...points(SOLID['sun gate']), ...points(SOLID['stadium goal'])].filter(([x, y]) => Math.abs(x) < GW + 1.5 && y < GH + 1.5);
     expect(Math.max(...beside.map(([, , z]) => z))).toBeLessThan(LOOSE);
+  });
+
+  it('has an inside without slits, however it moves', () => {
+    const g = insideShape();
+    const p = g.getAttribute('position');
+    const name = (i: number) => [p.getX(i), p.getY(i), p.getZ(i)].map((v) => Math.round(v * 1e4) + 0).join();
+    // An edge that belongs to one triangle only is a border. There may be none but at the mouth and on the ground.
+    const edges = new Map<string, number[][]>();
+    const index = g.index!.array;
+    for (let t = 0; t < index.length; t += 3) for (let k = 0; k < 3; k++) {
+      const [a, b] = [index[t + k], index[t + ((k + 1) % 3)]];
+      if (name(a) === name(b)) continue;
+      const key = [name(a), name(b)].sort().join('|');
+      edges.set(key, [...(edges.get(key) ?? []), [p.getY(a), p.getY(b), p.getZ(a), p.getZ(b)]]);
+    }
+    const mouth = Math.min(...Array.from({ length: p.count }, (_, i) => p.getZ(i)));
+    const open = [...edges.values()].filter((e) => e.length === 1).map(([e]) => e)
+      .filter(([ya, yb, za, zb]) => !(za < mouth + 1e-4 && zb < mouth + 1e-4) && Math.max(ya, yb) > 0.1);
+    expect(open).toEqual([]);
+    // What moves it must not depend on the pattern, which jumps at those edges.
+    const vertex = insideMaterial({}, new GoalReactions().uniforms, { value: 0 }).vertexShader;
+    expect(vertex.match(/\buv\b/g)).toHaveLength(1);
   });
 
   it('has an inside where cars touch it', () => {
@@ -203,5 +226,25 @@ describe('reactions', () => {
     const r = new GoalReactions();
     r.score(v3(0, 1, 5), blue);
     expect(Math.min(...copy(r).age)).toBeGreaterThan(SHOW);
+  });
+});
+
+describe('what flies during the show', () => {
+  it('starts at the goal where the ball went in, and only in arenas that have it', () => {
+    const goals = new Goals({ uTime: { value: 0 }, uExcite: { value: 0 }, uFlash: { value: new THREE.Color() }, uCover: { value: 0 } });
+    const kinds = { neon: [], daylight: [], dunes: ['sparks'], aurora: ['snow'] } as const;
+    for (const [id, want] of Object.entries(kinds)) {
+      goals.show(id as keyof typeof kinds);
+      for (const end of [1, -1]) {
+        const all = goals.loose(v3(2, 1, end * (L + 1)));
+        expect([...new Set(all.map((l) => l.what))]).toEqual(want);
+        for (const { at, wait } of all) {
+          expect(at.z * end).toBeGreaterThanOrEqual(L);
+          expect(at.z * end).toBeLessThan(L + 4);
+          expect(at.y).toBeGreaterThan(GH);
+          expect(wait).toBeLessThan(SHOW);
+        }
+      }
+    }
   });
 });

@@ -79,7 +79,7 @@ export class Parts {
   strip(points: P2[], z: number, wide: number, look: Look): void {
     for (let i = 1; i < points.length; i++) {
       const [[x0, y0], [x1, y1]] = [points[i - 1], points[i]];
-      // Neighbors overlap in the corners. A little less depth on every other one keeps them from flickering.
+      // Neighbors overlap in the corners. Slightly different sizes keep their outer sides out of one plane.
       const deep = wide * (i % 2 ? 1 : 0.94);
       this.box(Math.hypot(x1 - x0, y1 - y0) + wide * 0.98, wide * (i % 2 ? 1 : 0.98), deep, [(x0 + x1) / 2, (y0 + y1) / 2, z + deep / 2], look, Math.atan2(y1 - y0, x1 - x0));
     }

@@ -53,7 +53,8 @@ export function insideShape(): THREE.BufferGeometry {
   // Top, back wall and the curve at its foot are one band.
   const band = [
     ...path.map(({ z, inset, left }) => ({ z, y: GH - inset, half: GW - inset, v: GH - R + left })),
-    ...[1, 2, 3].map((i) => ({ z: GD, y: GH - R - ((GH - R * 2) * i) / 4, half: GW - R, v: GH - R - ((GH - R * 2) * i) / 4 })),
+    // As many rows as the sides have, so that no slit opens between them when they move.
+    ...[1, 2, 3, 4, 5, 6, 7].map((i) => ({ z: GD, y: GH - R - ((GH - R * 2) * i) / 8, half: GW - R, v: GH - R - ((GH - R * 2) * i) / 8 })),
     ...path.slice(9).reverse().map(({ z, inset, left }) => ({ z, y: inset, half: GW - inset, v: R - left })),
   ];
   panel(band.length, 37, (r, t) => {
@@ -80,26 +81,30 @@ export function cracks(size = 384): THREE.DataTexture {
   const at = Array.from({ length: CELLS * CELLS }, () => [rnd(0.14, 0.86), rnd(0.14, 0.86)]);
   const wrap = (i: number) => (i + CELLS) % CELLS;
   const data = new Uint16Array(size * size);
+  const step = CELLS / size;
   const near = new Float64Array(50);
-  for (let py = 0; py < size; py++) for (let px = 0; px < size; px++) {
-    const [x, y] = [((px + 0.5) / size) * CELLS, ((py + 0.5) / size) * CELLS];
-    const [cx, cy] = [Math.floor(x), Math.floor(y)];
-    let first = Infinity, fx = 0, fy = 0, n = 0;
-    for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
-      const p = at[wrap(cy + j) * CELLS + wrap(cx + i)];
-      const [dx, dy] = [cx + i + p[0] - x, cy + j + p[1] - y];
-      near[n++] = dx;
-      near[n++] = dy;
-      const d = dx * dx + dy * dy;
-      if (d < first) { first = d; fx = dx; fy = dy; }
+  for (let cy = 0; cy < CELLS; cy++) for (let cx = 0; cx < CELLS; cx++) {
+    // The points that matter anywhere in this square.
+    for (let k = 0; k < 25; k++) {
+      const [i, j] = [cx + (k % 5) - 2, cy + Math.floor(k / 5) - 2];
+      const p = at[wrap(j) * CELLS + wrap(i)];
+      near[k * 2] = i + p[0];
+      near[k * 2 + 1] = j + p[1];
     }
-    let border = 1;
-    for (let k = 0; k < n; k += 2) {
-      const [tx, ty] = [near[k] - fx, near[k + 1] - fy];
-      const long = Math.hypot(tx, ty);
-      if (long > 1e-6) border = Math.min(border, ((near[k] + fx) * tx + (near[k + 1] + fy) * ty) / (2 * long));
+    for (let py = Math.ceil(cy / step - 0.5); (py + 0.5) * step < cy + 1; py++) for (let px = Math.ceil(cx / step - 0.5); (px + 0.5) * step < cx + 1; px++) {
+      const x = (px + 0.5) * step, y = (py + 0.5) * step;
+      let first = Infinity, fx = 0, fy = 0;
+      for (let k = 0; k < 50; k += 2) {
+        const dx = near[k] - x, dy = near[k + 1] - y, d = dx * dx + dy * dy;
+        if (d < first) { first = d; fx = near[k]; fy = near[k + 1]; }
+      }
+      let border = 1;
+      for (let k = 0; k < 50; k += 2) {
+        const tx = near[k] - fx, ty = near[k + 1] - fy, long = tx * tx + ty * ty;
+        if (long > 1e-12) border = Math.min(border, (((near[k] + fx) / 2 - x) * tx + ((near[k + 1] + fy) / 2 - y) * ty) / Math.sqrt(long));
+      }
+      data[py * size + px] = THREE.DataUtils.toHalfFloat(Math.max(border, 0));
     }
-    data[py * size + px] = THREE.DataUtils.toHalfFloat(Math.max(border, 0));
   }
   const t = new THREE.DataTexture(data, size, size, THREE.RedFormat, THREE.HalfFloatType);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -134,7 +139,8 @@ export const insideMaterial = (shared: Record<string, THREE.IUniform>, reactions
       float loose = uInside == 1 || uInside == 2 ? smoothstep(${LOOSE.toFixed(1)}, 3.8, position.z) * smoothstep(0.1, 2.2, position.y) : 0.0;
       float age = uAge[vEnd] - vFar * 0.03;
       float swell = age > 0.0 ? exp(-age * 1.5) * (0.55 + 0.45 * cos(age * 9.0 - vFar * 0.5)) * (1.0 - exp(-age * 14.0)) : 0.0;
-      vSwell = loose * (swell + 0.035 * (1.0 + sin(uTime * 0.9 + uv.x * 0.7 + uv.y * 0.4)));
+      // Only the place counts here, not where the pattern is, which jumps at the edges between top and sides.
+      vSwell = loose * (swell + 0.035 * (1.0 + sin(uTime * 0.9 + position.x * 0.7 + position.y * 0.4 + position.z * 0.6)));
       vec3 out3 = normalize(position - vec3(0.0, 2.2, 3.5));
       gl_Position = projectionMatrix * modelViewMatrix * vec4(position + out3 * vSwell * 1.1, 1.0);
     }`,

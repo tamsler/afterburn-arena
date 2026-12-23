@@ -97,7 +97,7 @@ for (const arena of Object.keys(ARENAS)) test(`no pixel of a goal in ${arena} is
   await page.waitForTimeout(300);
   const bad = await page.evaluate(async () => {
     type Args = Parameters<typeof window.game.world.render>;
-    const w = window.game.world as unknown as {
+    const w = window.game.world as unknown as Inside & {
       render(...a: Args): void; renderer: { readRenderTargetPixels(t: unknown, x: number, y: number, w: number, h: number, to: Uint16Array): void };
       composer: { renderTarget1: unknown; renderTarget2: unknown; passes: { render(...a: unknown[]): void }[] };
     };
@@ -110,6 +110,8 @@ for (const arena of Object.keys(ARENAS)) test(`no pixel of a goal in ${arena} is
     let seed = 3;
     const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 - 0.5; };
     const found: number[] = [];
+    let lit = 0;
+    const { uAge, uNear } = w.arena.goals.reactions.uniforms;
     // Places from which it happened: almost in line with a wall inside the goal.
     const places = [
       [7.317, 2.877, -27.956, -3.356, 7.189, 53, 91.17], [8.892, 5.756, 22.474, 5.834, 7.483, 53, 94.92], [-9.996, 6.157, 3.44, 1.66, 6.149, -53, 72.49],
@@ -118,14 +120,19 @@ for (const arena of Object.keys(ARENAS)) test(`no pixel of a goal in ${arena} is
       const [x, y, z, lx, ly, lz, fov] = places[i % places.length];
       const near = i < places.length ? 0 : 0.2;
       frame.time = 20 + i;
+      // Every other time in the middle of a show, with a shot on its way.
+      uAge.value.fill(i % 2 ? (i % 32) / 10 : 99);
+      uNear.value.fill(i % 4 > 1 ? 1 : 0);
       render(frame, 0, { pos: { x: x + rnd() * near, y: y + rnd() * near, z: z + rnd() * near }, look: { x: lx, y: ly, z: lz }, up: { x: 0, y: 1, z: 0 }, fov });
       const { renderTarget1: scene, renderTarget2: other, passes } = w.composer;
       passes[0].render(w.renderer, other, scene, 0, false);
       w.renderer.readRenderTargetPixels(scene, 0, 0, W, H, pixels);
+      if (pixels.some((v, k) => k % 4 !== 3 && v > 0)) lit++;
       // A half float with all bits of its exponent set is infinite or not a number.
       if (pixels.some((v, k) => k % 4 !== 3 && (v & 0x7c00) === 0x7c00)) found.push(i);
     }
-    return found;
+    return { found, lit };
   });
-  expect(bad).toEqual([]);
+  // Black pictures would mean that nothing was read.
+  expect(bad).toEqual({ found: [], lit: 120 });
 });

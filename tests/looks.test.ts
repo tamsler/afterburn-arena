@@ -12,6 +12,7 @@ import { Preview } from '../src/render/preview';
 import { takeFrame } from '../src/replay/frame';
 import { CHOICES, DEFAULTS, loadSettings, saveSettings } from '../src/settings';
 import { createCar } from '../src/sim/car';
+import { ARENA } from '../src/sim/constants';
 import { qLook, v3 } from '../src/sim/math';
 import { createMatch } from '../src/sim/match';
 import type { SimEvent } from '../src/sim/types';
@@ -198,6 +199,43 @@ describe('goal explosions', () => {
     expect(sparks.early - without.early).toBeLessThan(10);
     expect(sparks.all - without.all).toBeGreaterThan(100);
     expect(sparks.all - without.all).toBeLessThan(180);
+  });
+
+  const throwing = (what: 'sparks' | 'snow') => {
+    const emit = vi.spyOn(Particles.prototype, 'emit');
+    const s = stage({ blast: 'geyser' });
+    const { goals } = (s.effects as unknown as { arena: { goals: { loose(): unknown[] } } }).arena;
+    goals.loose = () => [{ what, at: { x: 77, y: 10, z: 52 }, wait: 0.5 }];
+    s.run(0.9, 1);
+    emit.mockClear();
+    s.effects.event(goal(0), s.at(1));
+    /** Height of each speck of the show at the start and at the end of its life, as the shader works it out. */
+    const flights = () => emit.mock.calls.filter(([x]) => x > 60).map(([, y, , , vy, , o]) => {
+      const [k, g] = [o.drag ?? 0, o.gravity ?? 0];
+      return { from: y, to: y + (vy * (1 - Math.exp(-k * o.life))) / k - 0.5 * g * o.life ** 2 };
+    });
+    return { s, flights };
+  };
+  const mean = (v: number[]) => v.reduce((a, b) => a + b, 0) / v.length;
+
+  it('lets the snow of a goal fall, and keeps its sparks below the roof', () => {
+    const snow = throwing('snow');
+    snow.s.run(1, 2);
+    expect(mean(snow.flights().map((f) => f.to - f.from))).toBeLessThan(-1);
+    const sparks = throwing('sparks');
+    sparks.s.run(1, 2);
+    expect(mean(sparks.flights().map((f) => f.to - f.from))).toBeGreaterThan(1);
+    expect(sparks.flights().filter((f) => f.to > ARENA.height).length / sparks.flights().length).toBeLessThan(0.1);
+  });
+
+  it('drops the sparks or snow still to come when the arena changes, but not the explosion', () => {
+    const { s, flights } = throwing('snow');
+    const all = vi.mocked(Particles.prototype.emit).mock.calls;
+    s.effects.sweep();
+    const before = all.length;
+    s.run(1, 2);
+    expect(flights()).toEqual([]);
+    expect(all.length).toBeGreaterThan(before + 50);
   });
 
   it('holds later stages back while paused, and drops them when the screen is cleared', () => {

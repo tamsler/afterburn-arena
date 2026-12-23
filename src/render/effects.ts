@@ -39,9 +39,9 @@ const HELIX_PITCH = 3;
 /** Seconds between the rings of the pulse trail. */
 const PULSE = 0.085;
 
-/** Turns frames and events into particles, trails and explosions. It knows nothing about the match. */
 const SNOW = new THREE.Color(0.75, 0.85, 1);
 
+/** Turns frames and events into particles, trails and explosions. It knows nothing about the match. */
 export class Effects {
   readonly group = new THREE.Group();
   private readonly particles: Particles;
@@ -56,7 +56,8 @@ export class Effects {
   private readonly chunkMesh: THREE.InstancedMesh;
   private readonly flashes: Flash[] = [];
   private readonly light = new THREE.PointLight(0xffffff, 0, 45, 1.6);
-  private readonly later: { at: number; stage: () => void }[] = [];
+  /** What an explosion or the show of a goal still has to come. Only the show belongs to the arena. */
+  private readonly later: { at: number; stage: () => void; show?: boolean }[] = [];
   private now = 0;
   /** For each car, where its helix trail has got to and when its next pulse ring is due. */
   private readonly helix: { angle: number; last: THREE.Vector3 | null }[];
@@ -115,7 +116,10 @@ export class Effects {
   cleanFloor(): void { this.ground.marks.clear(); }
 
   /** The arena has changed, so loose dust would have the wrong color. */
-  sweep(): void { this.ground.sweep(); }
+  sweep(): void {
+    this.ground.sweep();
+    this.later.splice(0, Infinity, ...this.later.filter((l) => !l.show));
+  }
 
   /** Take over the marks of the effects that these replace. */
   keepFloor(from: Effects): void { this.ground.marks.adopt(from.ground.marks); }
@@ -130,7 +134,6 @@ export class Effects {
     for (const h of this.helix) h.last = null;
     this.nextRing.fill(0);
     this.confettiUntil = -1;
-    this.arena.goals.calm();
   }
 
   dispose(): void {
@@ -298,9 +301,9 @@ export class Effects {
         this.arena.celebrate(color);
         this.arena.goals.score(e.pos, color);
         for (const { what, at, wait } of this.arena.goals.loose(e.pos)) {
-          this.later.push({ at: time + wait, stage: () => {
-            if (what === 'sparks') this.burst(at, 36, 15, { color: color.clone().multiplyScalar(1.8), size: 0.17, life: 1.3, drag: 1, gravity: -9, streak: 0.7 }, up, 0.5);
-            else this.burst(at, 26, 2.4, { color: SNOW, size: 0.24, life: 2.8, drag: 1.5, gravity: -3.4, streak: 0.04, lead: 0.7 });
+          this.later.push({ at: time + wait, show: true, stage: () => {
+            if (what === 'sparks') this.burst(at, 36, 15, { color: color.clone().multiplyScalar(1.8), size: 0.17, life: 1.3, drag: 1, gravity: 4, streak: 0.7 }, up, 0.5);
+            else this.burst(at, 26, 2.4, { color: SNOW, size: 0.24, life: 2.8, drag: 1.5, gravity: 1.6, streak: 0.04, lead: 0.7 });
           } });
         }
         this.confettiUntil = time + 2.2;
