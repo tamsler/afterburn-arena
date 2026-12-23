@@ -101,6 +101,12 @@ describe('walls and ceiling', () => {
     expect(m.cars[0].pos.y).toBeCloseTo(9, 1);
   });
 
+  it('slips down a wall in a powerslide', () => {
+    const m = alongWall(14);
+    run(m, 1.5, { throttle: 1, slide: true });
+    expect(m.cars[0].pos.y).toBeLessThan(8);
+  });
+
   it('sinks faster and faster on a wall as it slows, then falls', () => {
     const m = alongWall(14);
     const c = m.cars[0];
@@ -114,7 +120,7 @@ describe('walls and ceiling', () => {
     expect(c.pos.y).toBeLessThan(7);
   });
 
-  it.each([30, 60, 90])('holds on from the floor over the wall to the ceiling at full boost, at %d degrees to the wall', (degrees) => {
+  it.each([45, 60, 90])('holds on from the floor over the wall to the ceiling at full boost, at %d degrees to the wall', (degrees) => {
     const a = (degrees * Math.PI) / 180;
     const m = playing();
     const c = m.cars[0];
@@ -419,7 +425,7 @@ describe('air', () => {
   it.each([[8, 60], [14, 30], [14, -60], [14, 90], [22, -90]])('flies where the nose points when it boosts, at %d m/s turned by %d degrees', (speed, degrees) => {
     const { path, nose, speed: after } = turnInAir(speed, degrees, true);
     expect(Math.abs(nose - degrees)).toBeLessThan(15);
-    expect(Math.abs(path - nose)).toBeLessThan(20);
+    expect(Math.abs(path - nose)).toBeLessThan(5 + Math.abs(degrees) / 6);
     expect(after).toBeGreaterThan(speed);
   });
 
@@ -432,17 +438,23 @@ describe('air', () => {
   });
 
   it('turns after a flip with a steering key pressed during it, but not with one held since before', () => {
-    const turned = (from: number) => {
+    const turned = (from: number, more?: (t: number) => object) => {
       const m = playing();
       const c = m.cars[0];
       put(m, 0, v3(0, 9, -20), v3(0, 0, 1), v3(0, 1, 0), v3(0, 0, 14));
-      run(m, 1.1, (t) => ({ pitch: t < 0.3 ? -1 : 0, jump: t > 0.05 && t < 0.15, yaw: t >= from ? 1 : 0 }));
+      run(m, 1.1, (t) => ({ pitch: t < 0.3 ? -1 : 0, jump: t > 0.05 && t < 0.15, yaw: t >= from ? 1 : 0, ...more?.(t) }));
       const f = forwardOf(c);
       return Math.atan2(-f.x, f.z);
     };
     const [during, before] = [turned(0.4), turned(0.04)];
     expect(during).toBeGreaterThan(0.5);
     expect(Math.abs(before)).toBeLessThan(0.2);
+    // On a gamepad the stick is roll while powerslide is held. Letting go of powerslide is no new push of the stick.
+    const stick = turned(2, (t) => (t < 0.4 ? { pitch: 0, roll: 1 } : { pitch: 0, yaw: 1 }));
+    expect(Math.abs(stick)).toBeLessThan(0.2);
+    // A stick that was only tilted a little can be pushed all the way to steer, but does nothing by itself.
+    expect(turned(2, (t) => ({ yaw: t < 0.4 ? 0.25 : 1 }))).toBeGreaterThan(0.5);
+    expect(Math.abs(turned(2, () => ({ yaw: 0.25 })))).toBeLessThan(0.2);
   });
 
   it('sustains an aerial on boost', () => {

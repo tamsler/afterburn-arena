@@ -202,6 +202,17 @@ function turnBetween(from: Quat, to: Quat): Vec3 {
 /** Share of a dodge's turn done after a share `u` of its time. It starts fast and eases out. */
 const dodgeProgress = (u: number): number => 1.25 * u - 0.25 * u ** 4;
 
+/** Which way the player pushes to the side. On a gamepad the same stick is yaw, or roll while powerslide is held. */
+const sideways = (input: ControlInput): number => (Math.abs(input.yaw) >= Math.abs(input.roll) ? input.yaw : input.roll);
+
+/** A direction held since a dodge began is part of it. It steers again once let go, reversed, or pushed much further. */
+function freshYaw(c: CarState, input: ControlInput): number {
+  const old = c.staleInput.yaw;
+  const now = sideways(input);
+  if (Math.abs(now) < 0.15 || now * old < 0 || (Math.abs(old) < CAR.dodgeDeadzone && Math.abs(now) > 0.75)) c.staleInput.yaw = 0;
+  return c.staleInput.yaw === 0 ? input.yaw : 0;
+}
+
 /** Turn through the dodge, correcting tilt on the way so that it ends level. */
 function dodging(c: CarState, input: ControlInput): void {
   // A flip from just above the ground first rises a moment, so there is more than dodgeTime to go.
@@ -223,8 +234,8 @@ function dodging(c: CarState, input: ControlInput): void {
   if (c.vel.y < 0 && c.dodgeLeft > 0.9 && sampleArena(c.pos.x, c.pos.y, c.pos.z, s).d < CAR.dodgeClearance) {
     c.vel.y *= 1 - damp(CAR.dodgeHoverRate, DT);
   }
-  // Only a direction held since the flip began is part of it. One pressed later steers as soon as the flip is over.
-  if (Math.abs(input.yaw) < 0.15 || input.yaw * c.staleInput.yaw < 0) c.staleInput.yaw = 0;
+  // A direction pressed only now steers as soon as the flip is over.
+  freshYaw(c, input);
   c.dodge -= DT;
   if (c.dodge <= 0) {
     c.dodge = 0;
@@ -248,7 +259,7 @@ function landingNormal(c: CarState): Vec3 {
  * Returns false once the player has taken over.
  */
 function settle(c: CarState, input: ControlInput): boolean {
-  const fresh = (axis: 'pitch' | 'yaw' | 'roll'): number => {
+  const fresh = (axis: 'pitch' | 'roll'): number => {
     const old = c.staleInput[axis];
     const against = input[axis] * old < 0;
     // The throttle key may still be held while another key pitches the other way.
@@ -257,7 +268,7 @@ function settle(c: CarState, input: ControlInput): boolean {
     return c.staleInput[axis] === 0 || against ? input[axis] : 0;
   };
   const pitch = fresh('pitch');
-  const yaw = fresh('yaw');
+  const yaw = freshYaw(c, input);
   const roll = fresh('roll');
   const high = sampleArena(c.pos.x, c.pos.y, c.pos.z, s).d > CAR.settleHeight;
   // Close to the ground only a boosted climb takes over. Anything else would spoil the landing.
@@ -352,10 +363,10 @@ function jumping(c: CarState, input: ControlInput, up: Vec3, events: SimEvent[])
   c.hasSecond = false;
   c.secondWindow = 0;
   c.jumpHold = 0;
-  const side = Math.abs(input.yaw) >= Math.abs(input.roll) ? input.yaw : input.roll;
+  const side = sideways(input);
   if (Math.max(Math.abs(input.pitch), Math.abs(side)) > CAR.dodgeDeadzone) {
     startDodge(c, -input.pitch, side, events);
-    c.staleInput.yaw = input.yaw;
+    c.staleInput.yaw = side;
   } else {
     addTo(c.vel, up, CAR.jumpSpeed);
     events.push({ type: 'jump', car: c.id, second: true, pos: clone(c.pos), normal: up });
