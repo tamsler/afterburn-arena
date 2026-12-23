@@ -41,7 +41,8 @@ class Builder {
     const node = gain(this.s.ctx, this.s.out, 0);
     node.gain.setValueAtTime(0, from);
     node.gain.linearRampToValueAtTime(level, from + attack);
-    node.gain.exponentialRampToValueAtTime(level * 0.001, to);
+    // The fade cannot aim at zero, not even for a part that is left out.
+    node.gain.exponentialRampToValueAtTime(Math.max(level * 0.001, 1e-6), to);
     node.gain.linearRampToValueAtTime(0, to + 0.005);
     this.end = Math.max(this.end, to + 0.01);
     return { node, from, to };

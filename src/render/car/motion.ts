@@ -71,6 +71,8 @@ export class CarMotion {
       if (moved > 0.5 + speed * dt * 1.5) this.reset();
     }
     const local = qInvRotate(c.rot, c.vel);
+    // Also while time stands still, or a car that was just put here would seem to slip.
+    if (!this.rolling) this.frontSpeed = this.rearSpeed = local.z;
     if (dt > 0) {
       const before = this.last ?? { pos: c.pos, vel: c.vel, grounded: c.grounded };
       const change = qInvRotate(c.rot, { x: c.vel.x - before.vel.x, y: c.vel.y - before.vel.y, z: c.vel.z - before.vel.z });
@@ -107,7 +109,6 @@ export class CarMotion {
     const ground = local.z;
     // On the ground, boost drives the wheels forward whatever the pedals say.
     const throttle = c.boosting ? 1 : c.throttle;
-    if (!this.rolling) this.frontSpeed = this.rearSpeed = ground;
     this.rolling = true;
     let [front, rear] = [ground, ground];
     let [frontGrip, rearGrip] = [60, 14];

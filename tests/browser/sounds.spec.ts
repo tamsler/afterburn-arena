@@ -46,6 +46,27 @@ test('harder hits, bounces and landings are louder and deeper', async ({ page })
   }
 });
 
+test('sounds of the ground stay below a hard hit, and any strength can be played', async ({ page }) => {
+  const [hit, ...ground] = await page.evaluate(() => Promise.all((['hit', 'soil', 'land', 'landGlass', 'bounce', 'bounceGlass'] as const).map((n) => window.lab.shot(n, 1, 1, 2))));
+  for (const m of ground) {
+    expect(m.peak).toBeLessThan(hit.peak * 0.7);
+    expect(m.rms).toBeLessThan(hit.rms * 0.7);
+  }
+  const none = await page.evaluate(() => Promise.all(window.lab.names.map((n) => window.lab.shot(n, 0, 1, 1))));
+  expect(none.every((m) => m.valid)).toBe(true);
+});
+
+test('soil slows down with a replay, and is not heard again when a demolished car comes back', async ({ page }) => {
+  const [normal, slow, back, idle] = await page.evaluate(() => {
+    const { car, comeback } = window.lab;
+    const torn = { tear: 1, flame: 0 };
+    return Promise.all([car({ speed: 14 }, 1, torn), car({ speed: 14 }, 0.3, torn), comeback(), car({})]);
+  });
+  expect(slow.bright).toBeLessThan(normal.bright * 0.75);
+  expect(back.rms).toBeGreaterThan(idle.rms * 0.5);
+  expect(back.bright).toBeLessThan(idle.bright * 1.5);
+});
+
 test('glass sounds brighter than turf, and turf longer', async ({ page }) => {
   for (const name of ['bounce', 'land'] as const) for (const strength of [0.2, 0.6, 1]) {
     const [turf, glass] = await page.evaluate(([n, k]) => Promise.all([window.lab.shot(n, k, 1, 1), window.lab.shot(`${n}Glass`, k, 1, 1)]), [name, strength] as const);

@@ -417,6 +417,48 @@ describe('strikes on the ground', () => {
     heard(frames, new Ground(arena, { marks: 50, dust: 10, clods: 10, rate: 0 })).forEach((h, i) => { expect(h.tear).toBeCloseTo(slide[i].tear, 5); });
   });
 
+  it('are not heard to tear where a car was just put, even while time stands still', () => {
+    const at = (speed: number, z: number) => {
+      const m = playing();
+      put(m, 0, v3(0, 0.3, z), v3(0, 0, 1), v3(0, 1, 0), v3(0, 0, speed));
+      Object.assign(m.cars[0], { grounded: true, wheels: [0.25, 0.25, 0.25, 0.25] });
+      return takeFrame(m, 1);
+    };
+    const tear = (car: CarView, f: Frame, dt: number) => {
+      const ground = new Ground(arena, LIMITS);
+      car.update(f.cars[0], dt, f.time);
+      ground.begin(f.time, f.ball.pos);
+      ground.drive(0, f.cars[0], ...car.wheelSpeeds, 0);
+      return ground.soil[0].tear;
+    };
+    // A car that was rebuilt while the game is paused, and one that a replay takes back to an earlier place.
+    expect(tear(new CarView(0, ORIGINAL), at(20, 0), 0)).toBe(0);
+    const car = new CarView(0, ORIGINAL);
+    expect(tear(car, at(20, 0), 1 / 60)).toBe(0);
+    expect(tear(car, at(3, -20), 0)).toBe(0);
+  });
+
+  it('make a boost flame sound rougher only close to the floor', () => {
+    const flame = (y: number, boosting = true, slope = -0.6) => {
+      const m = playing();
+      put(m, 0, v3(3, y, -10), v3(0, -slope, 0.8), v3(0, 0.8, slope));
+      m.cars[0].boosting = boosting;
+      const cars = m.cars.map((c) => new CarView(c.team, ORIGINAL));
+      const uShade = { value: Array.from({ length: 5 }, () => new THREE.Vector4()) };
+      const stub = { ...(arena as object), glows: { ...glows, uShade } } as unknown as ArenaView;
+      const effects = new Effects(cars, m.cars.map((c) => c.team), cars.map(() => ORIGINAL), stub, 500, LIMITS);
+      const frame = takeFrame(m, 1);
+      cars.forEach((view, i) => { view.update(frame.cars[i], 1 / 60, 1); view.group.updateMatrixWorld(true); });
+      effects.update(frame, 1 / 60, new THREE.Vector3(0, 5, -20), new THREE.Color());
+      return effects.soil[0].flame;
+    };
+    expect(flame(0.8)).toBeGreaterThan(0.5);
+    expect(flame(1.8)).toBeLessThan(flame(0.8));
+    expect(flame(8)).toBe(0);
+    expect(flame(0.8, false)).toBe(0);
+    expect(flame(1.2, true, 0)).toBe(0); // level, so the flame points along the floor
+  });
+
   it('blow dust where a flame meets the floor, and not when it points along it', () => {
     const blown = (y: number, dir: ReturnType<typeof v3>) => {
       const ground = new Ground(arena, LIMITS);

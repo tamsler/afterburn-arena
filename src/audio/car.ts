@@ -25,6 +25,8 @@ export class CarVoice {
   private readonly tearTone: Knob;
   private readonly tearSpeed: Knob;
   private readonly patter: Knob;
+  private readonly patterTone: Knob;
+  private readonly patterSpeed: Knob;
   private readonly scour: Knob;
 
   /** `variant` sets engines slightly apart, so that several cars do not sound like one. */
@@ -80,11 +82,13 @@ export class CarVoice {
     crackle.connect(filter(ctx, scour, 'lowpass', 750, 0.8));
     const patter = gain(ctx, out, 0);
     this.patter = new Knob(ctx, patter.gain);
-    loopNoise(ctx, noise.patter, filter(ctx, patter, 'bandpass', 2300, 0.6), 1 + variant * 0.04, variant * 1.43);
+    const tap = filter(ctx, patter, 'bandpass', 2300, 0.6);
+    this.patterTone = new Knob(ctx, tap.frequency, 2300);
+    this.patterSpeed = new Knob(ctx, loopNoise(ctx, noise.patter, tap, 1, variant * 1.43).playbackRate, 1);
   }
 
   update(c: CarFrame, at: Placement, rate: number, { tear, flame } = NONE): void {
-    if (c.demolished) { this.loudness.to(0, 0.03); return; }
+    if (c.demolished) { this.silence(0.03); return; }
     this.pan.to(at.pan, 0.08);
     this.loudness.to(at.gain, 0.08);
     const speed = len(c.vel);
@@ -102,11 +106,17 @@ export class CarVoice {
     this.tearTone.to((1400 - 650 * tear) * slow, 0.08);
     this.tearSpeed.to((0.75 + 0.55 * tear) * slow, 0.08);
     this.patter.to(CAR_LEVEL.patter * smoothstep(0.35, 0.9, tear), 0.1);
+    this.patterTone.to(2300 * slow, 0.1);
+    this.patterSpeed.to((1 + this.variant * 0.04) * slow, 0.1);
     // Tires only squeal on glass.
     this.slide.to(c.sliding && c.up.y < FLOOR ? CAR_LEVEL.slide * smoothstep(4, 14, speed) : 0, 0.08);
     this.slideTone.to((1500 + speed * 22) * slow, 0.1);
     this.wind.to(CAR_LEVEL.wind * (c.supersonic ? 1 : 0.35 * smoothstep(14, 22, speed)), 0.2);
   }
 
-  silence(): void { this.loudness.to(0, 0.05); }
+  silence(seconds = 0.05): void {
+    this.loudness.to(0, seconds);
+    // What the car was doing must not be heard when it comes back.
+    for (const k of [this.tear, this.patter, this.scour, this.slide, this.boost]) k.to(0, seconds);
+  }
 }

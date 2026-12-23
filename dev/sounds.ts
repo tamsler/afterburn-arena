@@ -58,6 +58,14 @@ const lab = {
   car: (c: Parameters<typeof car>[0], rate = 1, soil?: Soil) => measure(1.5, (ctx, noise) => {
     new CarVoice(ctx, ctx.destination, noise).update(car(c), CENTER, rate, soil);
   }, 0.75),
+  /** A car that tears the turf, is demolished and comes back half a second later, measured from then on. */
+  comeback: () => measure(1.6, (ctx, noise) => {
+    const voice = new CarVoice(ctx, ctx.destination, noise);
+    const quiet = { tear: 0, flame: 0 };
+    voice.update(car(), CENTER, 1, { tear: 1, flame: 0 });
+    void ctx.suspend(0.5).then(() => { voice.update(car({ demolished: true }), CENTER, 1, quiet); return ctx.resume(); });
+    void ctx.suspend(1).then(() => { voice.update(car(), CENTER, 1, quiet); return ctx.resume(); });
+  }, 1),
   /** The crowd after `seconds` of the given danger, with an optional reaction at the start. */
   crowd: (threat: number, reaction = 0, settle = 3) => measure(2, (ctx, noise) => {
     const crowd = new Crowd(ctx, ctx.destination, noise.white);
@@ -73,7 +81,7 @@ const lab = {
     }
     const crowd = new Crowd(ctx, chain.crowd, noise.white);
     crowd.react(1); crowd.update(1, 1);
-    for (const name of ['explosion', 'horn', 'demo', 'hit', 'bump', 'supersonic', 'soil', 'land', 'bounce', 'bounceGlass'] as const) {
+    for (const name of ['explosion', 'horn', 'demo', 'hit', 'bump', 'supersonic', 'soil', 'land', 'landGlass', 'bounce', 'bounceGlass'] as const) {
       playSound(name, { ctx, out: chain.arena, noise, random, strength: 1, pitch: 1, length: 1 });
     }
   }),
