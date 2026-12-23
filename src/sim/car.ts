@@ -1,4 +1,4 @@
-import { sampleArena, surface } from './arena';
+import { surface, type Field } from './arena';
 import { BOOST, CAR, DT, GRAVITY, SUPERSONIC } from './constants';
 import {
   add, addTo, clamp, clone, cross, damp, dot, len, norm, onPlane, qAxisAngle, qIdentity, qIntegrate, qInvRotate,
@@ -78,7 +78,7 @@ const WHEELS: Vec3[] = [
 ];
 const s = surface();
 
-function suspension(c: CarState, up: Vec3): void {
+function suspension(c: CarState, up: Vec3, field: Field): void {
   c.wheelContacts = 0;
   const normal = v3();
   const push: { arm: Vec3; imp: Vec3 }[] = [];
@@ -92,7 +92,7 @@ function suspension(c: CarState, up: Vec3): void {
     let t = 0;
     let hit = false;
     for (let k = 0; k < 6; k++) {
-      sampleArena(from.x - up.x * t, from.y - up.y * t, from.z - up.z * t, s);
+      field.sample(from.x - up.x * t, from.y - up.y * t, from.z - up.z * t, s);
       if (s.d < 0.004) { hit = true; break; }
       t += s.d;
       if (t >= CAR.rayLength) break;
@@ -214,7 +214,7 @@ function freshYaw(c: CarState, input: ControlInput): number {
 }
 
 /** Turn through the dodge, correcting tilt on the way so that it ends level. */
-function dodging(c: CarState, input: ControlInput): void {
+function dodging(c: CarState, input: ControlInput, field: Field): void {
   // A flip from just above the ground first rises a moment, so there is more than dodgeTime to go.
   const done = (left: number): number => clamp(1 - left / CAR.dodgeTime, 0, 1);
   const u = done(c.dodge);
@@ -231,7 +231,7 @@ function dodging(c: CarState, input: ControlInput): void {
     c.vel.y *= 1 - damp(CAR.dodgeFlatRate, DT);
   }
   // Stay high enough to finish turning over.
-  if (c.vel.y < 0 && c.dodgeLeft > 0.9 && sampleArena(c.pos.x, c.pos.y, c.pos.z, s).d < CAR.dodgeClearance) {
+  if (c.vel.y < 0 && c.dodgeLeft > 0.9 && field.sample(c.pos.x, c.pos.y, c.pos.z, s).d < CAR.dodgeClearance) {
     c.vel.y *= 1 - damp(CAR.dodgeHoverRate, DT);
   }
   // A direction pressed only now steers as soon as the flip is over.
@@ -245,9 +245,9 @@ function dodging(c: CarState, input: ControlInput): void {
 }
 
 /** Normal of the surface the car will fall onto within a second, or straight up. */
-function landingNormal(c: CarState): Vec3 {
+function landingNormal(c: CarState, field: Field): Vec3 {
   for (let t = 0; t <= 1; t += 0.08) {
-    sampleArena(c.pos.x + c.vel.x * t, c.pos.y + (c.vel.y - (GRAVITY * t) / 2) * t, c.pos.z + c.vel.z * t, s);
+    field.sample(c.pos.x + c.vel.x * t, c.pos.y + (c.vel.y - (GRAVITY * t) / 2) * t, c.pos.z + c.vel.z * t, s);
     if (s.d < CAR.rayLength) return v3(s.nx, s.ny, s.nz);
   }
   return v3(0, 1, 0);
@@ -258,7 +258,7 @@ function landingNormal(c: CarState): Vec3 {
  * are usually still held, since W is also the throttle, and would otherwise keep it turning.
  * Returns false once the player has taken over.
  */
-function settle(c: CarState, input: ControlInput): boolean {
+function settle(c: CarState, input: ControlInput, field: Field): boolean {
   const fresh = (axis: 'pitch' | 'roll'): number => {
     const old = c.staleInput[axis];
     const against = input[axis] * old < 0;
@@ -270,13 +270,13 @@ function settle(c: CarState, input: ControlInput): boolean {
   const pitch = fresh('pitch');
   const yaw = freshYaw(c, input);
   const roll = fresh('roll');
-  const high = sampleArena(c.pos.x, c.pos.y, c.pos.z, s).d > CAR.settleHeight;
+  const high = field.sample(c.pos.x, c.pos.y, c.pos.z, s).d > CAR.settleHeight;
   // Close to the ground only a boosted climb takes over. Anything else would spoil the landing.
   if ((high && Math.max(Math.abs(pitch), Math.abs(roll)) > 0.3) || (c.boosting && pitch > 0.3)) {
     c.settling = false;
     return false;
   }
-  const n = landingNormal(c);
+  const n = landingNormal(c, field);
   const level = qLook(onPlane(forwardOf(c), n), n);
   const turn = -dot(c.spin, n);
   c.spin = scale(turnBetween(c.rot, level), CAR.levelRate);
@@ -284,7 +284,7 @@ function settle(c: CarState, input: ControlInput): boolean {
   return true;
 }
 
-function startDodge(c: CarState, fwdAmount: number, rightAmount: number, events: SimEvent[]): void {
+function startDodge(c: CarState, fwdAmount: number, rightAmount: number, field: Field, events: SimEvent[]): void {
   const l = Math.hypot(fwdAmount, rightAmount);
   const f = fwdAmount / l;
   const r = rightAmount / l;
@@ -312,7 +312,7 @@ function startDodge(c: CarState, fwdAmount: number, rightAmount: number, events:
   c.dodgeLeft = c.dodgeTurn;
   c.settling = false;
   // Too low to turn over: hop just enough to clear the ground.
-  const height = sampleArena(c.pos.x, c.pos.y, c.pos.z, s).d;
+  const height = field.sample(c.pos.x, c.pos.y, c.pos.z, s).d;
   const low = CAR.dodgeClearance - height;
   if (low > 0) c.vel.y = Math.max(c.vel.y, CAR.dodgeHop * Math.min(1, low * 2));
   // The turn starts fast, so right above the ground a corner would hit it before the hop has lifted the car.
@@ -320,7 +320,7 @@ function startDodge(c: CarState, fwdAmount: number, rightAmount: number, events:
   events.push({ type: 'dodge', car: c.id, pos: clone(c.pos) });
 }
 
-function jumping(c: CarState, input: ControlInput, up: Vec3, events: SimEvent[]): void {
+function jumping(c: CarState, input: ControlInput, up: Vec3, field: Field, events: SimEvent[]): void {
   const pressed = input.jump && !c.jumpHeld;
   c.jumpHeld = input.jump;
 
@@ -365,7 +365,7 @@ function jumping(c: CarState, input: ControlInput, up: Vec3, events: SimEvent[])
   c.jumpHold = 0;
   const side = sideways(input);
   if (Math.max(Math.abs(input.pitch), Math.abs(side)) > CAR.dodgeDeadzone) {
-    startDodge(c, -input.pitch, side, events);
+    startDodge(c, -input.pitch, side, field, events);
     c.staleInput.yaw = side;
   } else {
     addTo(c.vel, up, CAR.jumpSpeed);
@@ -374,7 +374,7 @@ function jumping(c: CarState, input: ControlInput, up: Vec3, events: SimEvent[])
 }
 
 /** Apply controls and gravity, then move the car. Contacts are resolved separately. */
-export function updateCar(c: CarState, input: ControlInput, events: SimEvent[]): void {
+export function updateCar(c: CarState, input: ControlInput, field: Field, events: SimEvent[]): void {
   const up = upOf(c);
   const wasAirborne = !c.grounded && c.airTime > 0.12;
   const fallSpeed = c.vel;
@@ -388,7 +388,7 @@ export function updateCar(c: CarState, input: ControlInput, events: SimEvent[]):
   c.steer += (input.steer - c.steer) * damp(26, DT);
 
   const landingSpeed = clone(fallSpeed);
-  suspension(c, up);
+  suspension(c, up, field);
   c.grounded = c.wheelContacts >= 3;
   if (c.grounded) {
     if (wasAirborne) {
@@ -416,12 +416,12 @@ export function updateCar(c: CarState, input: ControlInput, events: SimEvent[]):
   c.sliding = input.slide && c.grounded;
   if (c.grounded) drive(c, input, c.boosting);
 
-  jumping(c, input, up, events);
+  jumping(c, input, up, field, events);
 
   if (!c.grounded) {
     if (c.dodge > 0) {
-      dodging(c, input);
-    } else if (c.recover <= 0 && !(c.settling && settle(c, input))) {
+      dodging(c, input, field);
+    } else if (c.recover <= 0 && !(c.settling && settle(c, input, field))) {
       airControl(c, input);
     }
   }

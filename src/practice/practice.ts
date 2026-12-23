@@ -1,5 +1,7 @@
+import { FIELDS } from '../sim/arena';
 import { predictBall } from '../sim/ball';
 import { createMatch } from '../sim/match';
+import type { SizeId } from '../sim/sizes';
 import type { ControlInput, MatchState, SimEvent, Team } from '../sim/types';
 
 /** What happens in practice on top of the events of the simulation. */
@@ -27,10 +29,10 @@ export interface Practice {
 }
 
 /** A fresh state for one car, so that nothing from before can leak in. */
-export const practiceMatch = (): MatchState => createMatch({ practice: true, seed: 1 });
+export const practiceMatch = (size: SizeId): MatchState => createMatch({ practice: true, seed: 1, size });
 
 /**
  * Whose goal the ball will roll or fly into if nobody touches it. This looks further ahead than a
  * match does, because a slow ball creeping toward the goal is not saved yet.
  */
-export const headingFor = (m: MatchState): Team | null => predictBall(m.ball, 10, 1200).goal;
+export const headingFor = (m: MatchState): Team | null => predictBall(m.ball, FIELDS[m.config.size], 10, 1200).goal;

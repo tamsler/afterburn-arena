@@ -49,6 +49,7 @@ interface Row {
 
 const LABEL: { [K in keyof Settings]: (v: Settings[K]) => string } = {
   arena: (v) => ARENAS[v],
+  size: (v) => ({ standard: 'Standard', large: 'Large' })[v],
   quality: (v) => ({ low: 'Low', medium: 'Medium', high: 'High' })[v],
   shake: (v) => (v ? 'On' : 'Off'),
   fov: (v) => `${v}°`,
@@ -71,6 +72,10 @@ const ROWS = Object.keys(ACTIONS) as Action[];
 const DEVICES = ['keyboard', 'gamepad'] as const;
 const RESET = 'Reset to defaults';
 const NOTE = 'To change a key, select it with Enter or a click, then press the new one. To flip, hold a direction and jump in the air. The left mouse button also boosts. On a gamepad, hold powerslide in the air to roll.';
+
+/** A session keeps the size it started with. */
+const SIZE_LATER = 'A new arena size applies from the next start.';
+const SIZE_TRAINING = 'Training always uses the Standard size.';
 
 /** Only for the mouse: a key pressed on it would also choose the row in focus. */
 const VERSION_LINK = `<a class="version" href="${NOTES_URL}" target="_blank" rel="noopener" tabindex="-1" title="What is new${COMMIT && ` (build ${COMMIT})`}">v${VERSION}</a>`;
@@ -198,6 +203,7 @@ export class Menu {
       ],
       settings: [
         { label: 'Arena', key: 'arena' as const },
+        { label: 'Arena size', key: 'size' as const },
         { label: 'Volume', key: 'volume' as const },
         { label: 'Crowd volume', key: 'crowd' as const },
         { label: 'Graphics', key: 'quality' as const },
@@ -261,7 +267,7 @@ export class Menu {
     }[this.screen!];
     this.root.hidden = false;
     this.root.dataset.screen = this.screen!;
-    this.root.innerHTML = `<div class="panel">${heading}<div class="rows">${this.rows.map((r, i) => (r.action ? '' : this.row(r, i))).join('')}</div>
+    this.root.innerHTML = `<div class="panel">${heading}<div class="rows">${this.rows.map((r, i) => (r.action ? '' : this.row(r, i))).join('')}</div>${this.screen === 'settings' && this.parent === 'pause' ? `<p class="hint size">${this.kind === 'training' ? SIZE_TRAINING : SIZE_LATER}</p>` : ''}
       <p class="hint"><span class="kb">Arrow keys to choose, Enter to select</span><span class="gp">Left stick to choose, A to select</span></p>
       <p class="hint sound"><span class="off">Sound is off. Press <span class="kb" data-name="mute" data-of="keyboard"></span><span class="gp" data-name="mute" data-of="gamepad"></span><span class="kb" data-play="keyboard"></span><span class="gp" data-play="gamepad"></span> to turn it on.</span><span class="wait">Press a key or click to turn on sound.</span></p>${this.screen === 'main' ? VERSION_LINK : ''}</div>`;
     this.name();

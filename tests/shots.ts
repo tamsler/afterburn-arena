@@ -3,7 +3,7 @@ import { Bots } from '../src/bots/bots';
 import { practiceMatch } from '../src/practice/practice';
 import { PACKS, type PackId, type Shot } from '../src/practice/shots';
 import { setUpShot, Training } from '../src/practice/training';
-import { sampleArena, surface } from '../src/sim/arena';
+import { FIELDS, surface } from '../src/sim/arena';
 import { BALL } from '../src/sim/constants';
 import { dist } from '../src/sim/math';
 import { stepMatch } from '../src/sim/match';
@@ -11,7 +11,7 @@ import { neutralInput } from '../src/sim/types';
 
 /** Whose goal the ball ends up in when nobody touches it, and after how many seconds. */
 function untouched(shot: Shot): { scoredBy: number | null; at: number } {
-  const m = practiceMatch();
+  const m = practiceMatch('standard');
   setUpShot(m, shot);
   for (let i = 1; i <= 120 * (shot.limit + 3); i++) {
     for (const e of stepMatch(m, [neutralInput()])) if (e.type === 'goal') return { scoredBy: e.info.team, at: i / 120 };
@@ -46,9 +46,9 @@ export function checkPack(id: PackId): void {
   });
   it.each(pack.shots.map((s, i) => [s.name, i] as const))('%s is fair and possible', (_, i) => {
     const shot = pack.shots[i];
-    const m = practiceMatch();
+    const m = practiceMatch('standard');
     setUpShot(m, shot);
-    const room = (p: { x: number; y: number; z: number }) => sampleArena(p.x, p.y, p.z, surface()).d;
+    const room = (p: { x: number; y: number; z: number }) => FIELDS.standard.sample(p.x, p.y, p.z, surface()).d;
     expect(room(m.ball.pos)).toBeGreaterThan(BALL.radius - 0.01);
     expect(room(m.cars[0].pos)).toBeGreaterThan(0.2);
     expect(dist(m.ball.pos, m.cars[0].pos)).toBeGreaterThan(5);

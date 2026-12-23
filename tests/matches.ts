@@ -1,6 +1,6 @@
 import { Bots, type BotSeat } from '../src/bots/bots';
 import type { Difficulty } from '../src/bots/skill';
-import { sampleArena, surface } from '../src/sim/arena';
+import { FIELDS, surface } from '../src/sim/arena';
 import { TICK_RATE } from '../src/sim/constants';
 import { dist, len } from '../src/sim/math';
 import { createMatch, stepMatch } from '../src/sim/match';
@@ -32,7 +32,7 @@ export function playMatch(teamSize: 1 | 2, seed: number, blue: Difficulty, orang
       if (r.ticks % 10 === 0) {
         const p = c.pos;
         if (!Number.isFinite(p.x + p.y + p.z + c.rot.w + len(c.vel))) throw new Error(`car ${c.id} is invalid, seed ${seed}`);
-        if (sampleArena(p.x, p.y, p.z, s).d < -0.1) throw new Error(`car ${c.id} left the arena, seed ${seed}`);
+        if (FIELDS.standard.sample(p.x, p.y, p.z, s).d < -0.1) throw new Error(`car ${c.id} left the arena, seed ${seed}`);
       }
       if (m.phase !== 'play' || c.demolished || dist(c.pos, anchor[c.id]) > 1.5) {
         still[c.id] = 0; anchor[c.id] = { ...c.pos };
@@ -42,7 +42,7 @@ export function playMatch(teamSize: 1 | 2, seed: number, blue: Difficulty, orang
       }
     }
     const b = m.ball.pos;
-    if (sampleArena(b.x, b.y, b.z, s).d < 0.2) throw new Error(`ball left the arena, seed ${seed}`);
+    if (FIELDS.standard.sample(b.x, b.y, b.z, s).d < 0.2) throw new Error(`ball left the arena, seed ${seed}`);
   }
   if (m.phase !== 'over') throw new Error(`match did not finish, seed ${seed}`);
   return r;

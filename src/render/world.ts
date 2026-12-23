@@ -5,6 +5,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import type { Vec3 } from '../sim/math';
+import type { SizeId } from '../sim/sizes';
 import type { SimEvent, Team } from '../sim/types';
 import type { Frame } from '../replay/frame';
 import type { Quality } from '../settings';
@@ -90,14 +91,14 @@ export class World {
     return l;
   });
 
-  constructor(canvas: HTMLCanvasElement, private quality: Quality, arena: ArenaId = 'neon') {
+  constructor(canvas: HTMLCanvasElement, private quality: Quality, arena: ArenaId, size: SizeId) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.scene.background = new THREE.Color(0x02030a);
     this.rooms = this.reflections();
     this.scene.add(this.hemisphere, ...this.lamps);
     this.theme = this.light(arena);
-    this.arena = new ArenaView({ crowd: QUALITY[quality].crowd });
+    this.arena = new ArenaView({ crowd: QUALITY[quality].crowd, size });
     this.arena.goals.show(arena);
     this.scene.add(this.arena.group, this.ball.group);
     this.buildComposer();
@@ -135,6 +136,9 @@ export class World {
     this.arena.goals.show(id);
     this.effects?.sweep();
   }
+
+  /** Show an arena of another size, before a match in it starts. */
+  setSize(size: SizeId): void { this.arena.setSize(size); }
 
   /** A small lit room, blurred into an environment map, gives paint and glass something to reflect. */
   private reflections(): Record<ArenaId, THREE.Texture> {

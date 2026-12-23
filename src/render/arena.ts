@@ -1,18 +1,23 @@
 import * as THREE from 'three';
-import { floorCurve, outlinePoints } from '../sim/arena';
+import { FIELDS, type Field } from '../sim/arena';
 import { ARENA } from '../sim/constants';
 import { createPads } from '../sim/pads';
+import { SIZES, type SizeId } from '../sim/sizes';
+import type { PadState } from '../sim/types';
 import type { Frame } from '../replay/frame';
 import { Goals } from './goals/goals';
 import { GLSL, TEAM_COLOR } from './palette';
 import { GLOW, GLOWING, theme } from './theme';
 
-const { height: H, curve: R, halfLength: L, goalHalfWidth: GW, goalHeight: GH, goalDepth: GD } = ARENA;
+const { height: H, curve: R, goalHalfWidth: GW, goalHeight: GH, goalDepth: GD } = ARENA;
 export const MAX_GLOWS = 8;
 /** Pads darken what is behind them on bright ground, so they come before flames and other lights that may be in front. */
 const BACKING = -0.5;
 
-export interface ArenaOptions { crowd: number }
+/** The most boost pads, large and small, that any size has. */
+const MOST = [true, false].map((large) => Math.max(...(Object.keys(SIZES) as SizeId[]).map((id) => createPads(id).filter((p) => p.large === large).length)));
+
+export interface ArenaOptions { crowd: number; size: SizeId }
 
 /** The field, its walls and goals, and the stadium round it. */
 export class ArenaView {
@@ -26,6 +31,8 @@ export class ArenaView {
     /** Crowd and light excitement from 0 to 1. */
     uExcite: { value: 0 },
     uFlash: { value: new THREE.Color(0, 0, 0) },
+    /** Half the width and half the length of the field. */
+    uHalf: { value: new THREE.Vector2() },
   };
   /** Colored light pools on the floor: position in xyz, radius in w. */
   readonly glows = {
@@ -41,27 +48,30 @@ export class ArenaView {
   private hitIndex = 0;
   readonly goals: Goals;
   private crowd: THREE.InstancedMesh | null = null;
+  private spectators = 0;
   /** Kept when the size of the crowd changes. */
   private readonly crowdMaterial = this.buildCrowdMaterial();
-  private readonly pads = createPads();
+  private size: SizeId;
+  /** Each builds one shape again for the size. Materials stay, because building a shader would cause a pause. */
+  private readonly fits: (() => void)[] = [];
+  private pads: PadState[] = [];
   private readonly padPlates: THREE.InstancedMesh[] = [];
   private readonly orbs: THREE.InstancedMesh;
   private readonly orbShells: THREE.InstancedMesh;
-  private readonly largePads: number[] = [];
-  private readonly padLevel: number[];
+  private padLevel: number[] = [];
   private readonly beams: THREE.Mesh[] = [];
 
   constructor(options: ArenaOptions) {
-    this.padLevel = this.pads.map(() => 1);
+    this.size = options.size;
     this.group.add(this.floor(), this.walls(), this.ceilingGrid(), this.sky());
-    this.goals = new Goals(this.shared);
+    this.goals = new Goals(this.shared, this.field);
     this.group.add(this.goals.group);
     this.stands();
     this.lightRig();
     this.buildPads();
     const gem = new THREE.IcosahedronGeometry(0.42, 1);
     const shell = new THREE.IcosahedronGeometry(0.68, 1);
-    const n = this.largePads.length;
+    const [n] = MOST;
     this.orbs = new THREE.InstancedMesh(gem, new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 1.9, 0.35) }), n);
     this.orbShells = new THREE.InstancedMesh(shell, new THREE.MeshBasicMaterial({
       color: new THREE.Color(1.2, 0.6, 0.08), wireframe: true, transparent: true, opacity: 0.55,
@@ -69,7 +79,32 @@ export class ArenaView {
     }), n);
     this.orbs.frustumCulled = this.orbShells.frustumCulled = false;
     this.group.add(this.orbs, this.orbShells);
+    this.fits.push(() => { this.orbs.count = this.orbShells.count = this.pads.filter((p) => p.large).length; });
+    this.fit();
     this.setCrowd(options.crowd);
+  }
+
+  get field(): Field { return FIELDS[this.size]; }
+
+  /** Show an arena of another size. This takes some hundredths of a second, so it is done at a start and not during play. */
+  setSize(size: SizeId): void {
+    if (size === this.size) return;
+    this.size = size;
+    this.fit();
+    this.goals.move(this.field);
+    this.setCrowd(this.spectators);
+  }
+
+  private fit(): void {
+    this.shared.uHalf.value.set(this.field.halfWidth, this.field.halfLength);
+    for (const f of this.fits) f();
+  }
+
+  /** A mesh whose shape depends on the size. */
+  private fitted(material: THREE.Material, build: () => THREE.BufferGeometry): THREE.Mesh {
+    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), material);
+    this.fits.push(() => { mesh.geometry.dispose(); mesh.geometry = build(); });
+    return mesh;
   }
 
   private material(p: {
@@ -87,7 +122,7 @@ export class ArenaView {
           vPos = w.xyz; vUv = uv; vView = cameraPosition - w.xyz;
           gl_Position = projectionMatrix * viewMatrix * w;
         }`,
-      fragmentShader: `${GLSL}${GLOW}\nuniform float uExcite; uniform vec3 uFlash;\nvarying vec3 vPos; varying vec2 vUv; varying vec3 vView;\n${p.fragment}`,
+      fragmentShader: `${GLSL}${GLOW}\nuniform vec2 uHalf; uniform float uExcite; uniform vec3 uFlash;\nvarying vec3 vPos; varying vec2 vUv; varying vec3 vView;\n${p.fragment}`,
       transparent: p.transparent ?? p.additive ?? false,
       depthWrite: !(p.transparent ?? p.additive ?? false),
       blending: p.additive ? THREE.AdditiveBlending : THREE.NormalBlending,
@@ -97,8 +132,6 @@ export class ArenaView {
   }
 
   private floor(): THREE.Object3D {
-    const shape = new THREE.Shape(outlinePoints(2).map((p) => new THREE.Vector2(p.x, -p.z)));
-    const main = new THREE.ShapeGeometry(shape).rotateX(-Math.PI / 2);
     const material = this.material({
       uniforms: this.glows,
       fragment: /* glsl */ `
@@ -134,16 +167,16 @@ export class ArenaView {
 
           // Field markings.
           float r = length(p);
-          float m = line(p.y, 0.09) * step(abs(p.x), 38.5);
+          float m = line(p.y, 0.09) * step(abs(p.x), uHalf.x - 1.5);
           m += line(r - 10.0, 0.09) + (1.0 - smoothstep(0.5, 0.56, r));
-          vec2 box = abs(vec2(p.x, abs(p.y) - ${L.toFixed(1)}));
+          vec2 box = abs(vec2(p.x, abs(p.y) - uHalf.y));
           float area = max(box.x - 18.0, box.y - 14.0);
-          m += line(area, 0.08) * step(abs(p.y), ${L.toFixed(1)});
-          m += line(max(box.x - 11.5, box.y - 6.0), 0.06) * step(abs(p.y), ${L.toFixed(1)});
+          m += line(area, 0.08) * step(abs(p.y), uHalf.y);
+          m += line(max(box.x - 11.5, box.y - 6.0), 0.06) * step(abs(p.y), uHalf.y);
           vec3 lineColor = mix(uLine, team * 1.6, smoothstep(2.0, 12.0, abs(p.y)) * uLineTeam);
           m = clamp(m, 0.0, 1.0) * 0.95;
           c = c * (1.0 - uCover * m) + lineColor * m;
-          float goalLine = line(abs(p.y) - ${L.toFixed(1)}, 0.12) * step(abs(p.x), ${GW.toFixed(1)});
+          float goalLine = line(abs(p.y) - uHalf.y, 0.12) * step(abs(p.x), ${GW.toFixed(1)});
           c = shine(c, team * goalLine * 2.6);
 
           // Shadows, then colored light from boosts, cars and explosions.
@@ -165,22 +198,24 @@ export class ArenaView {
         }`,
     });
     const group = new THREE.Group();
-    group.add(new THREE.Mesh(main, material));
+    group.add(this.fitted(material, () => new THREE.ShapeGeometry(
+      new THREE.Shape(this.field.outlinePoints(2).map((p) => new THREE.Vector2(p.x, -p.z))),
+    ).rotateX(-Math.PI / 2)));
     for (const end of [-1, 1]) {
-      const g = new THREE.PlaneGeometry(GW * 2, GD).rotateX(-Math.PI / 2).translate(0, 0, end * (L + GD / 2));
-      group.add(new THREE.Mesh(g, material));
+      group.add(this.fitted(material, () => new THREE.PlaneGeometry(GW * 2, GD).rotateX(-Math.PI / 2).translate(0, 0, end * (this.field.halfLength + GD / 2))));
     }
     return group;
   }
 
   /** Walls with their curves at floor and ceiling, swept round the outline. */
-  private walls(): THREE.Object3D {
-    const outline = outlinePoints(1.2);
+  private wallShape(): THREE.BufferGeometry {
+    const { field } = this;
+    const outline = field.outlinePoints(1.2);
     const profile: ((x: number, z: number) => { inset: number; y: number })[] = [];
     const arc = 7;
     for (let i = 0; i <= arc; i++) {
       const a = (i / arc) * (Math.PI / 2);
-      profile.push((x, z) => { const r = floorCurve(x, z); return { inset: r * (1 - Math.sin(a)), y: r * (1 - Math.cos(a)) }; });
+      profile.push((x, z) => { const r = field.floorCurve(x, z); return { inset: r * (1 - Math.sin(a)), y: r * (1 - Math.cos(a)) }; });
     }
     for (const y of [GH, 9.5, 12.5]) profile.push(() => ({ inset: 0, y }));
     for (let i = 0; i <= arc; i++) {
@@ -214,6 +249,10 @@ export class ArenaView {
     g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     g.setIndex(index);
+    return g;
+  }
+
+  private walls(): THREE.Object3D {
     const material = this.material({
       transparent: true, side: THREE.DoubleSide, uniforms: this.impact,
       fragment: /* glsl */ `
@@ -221,7 +260,7 @@ export class ArenaView {
         uniform float uHitPower[4];
         uniform vec3 uGlass; uniform float uGlassAlpha;
         void main() {
-          if (abs(vPos.x) < ${GW.toFixed(2)} && vPos.y < ${GH.toFixed(2)} && abs(vPos.z) > ${(L - 0.4).toFixed(2)}) discard;
+          if (abs(vPos.x) < ${GW.toFixed(2)} && vPos.y < ${GH.toFixed(2)} && abs(vPos.z) > uHalf.y - 0.4) discard;
           vec3 team = teamAt(vPos.z);
           float low = 1.0 - smoothstep(0.0, 5.0, vPos.y);
           float high = smoothstep(${(H - 5).toFixed(1)}, ${H.toFixed(1)}, vPos.y);
@@ -229,7 +268,7 @@ export class ArenaView {
           float hex = 1.0 - smoothstep(0.015, 0.02 + fwidth(vUv.x) * 0.7, e);
           float close = 1.0 - smoothstep(14.0, 60.0, length(vView));
           // The glass is clear around the goals, so that they can be seen behind it.
-          float clearing = step(${(L - 4).toFixed(1)}, abs(vPos.z)) * (1.0 - smoothstep(12.5, 15.5, abs(vPos.x))) * (1.0 - smoothstep(10.5, 14.0, vPos.y));
+          float clearing = step(uHalf.y - 4.0, abs(vPos.z)) * (1.0 - smoothstep(12.5, 15.5, abs(vPos.x))) * (1.0 - smoothstep(10.5, 14.0, vPos.y));
           low *= 1.0 - 0.9 * clearing;
           hex *= 1.0 - 0.85 * clearing;
 
@@ -262,15 +301,13 @@ export class ArenaView {
     material.blending = THREE.CustomBlending;
     material.blendSrc = THREE.OneFactor;
     material.blendDst = THREE.OneMinusSrcAlphaFactor;
-    const mesh = new THREE.Mesh(g, material);
+    const mesh = this.fitted(material, () => this.wallShape());
     mesh.renderOrder = 2;
     return mesh;
   }
 
   private ceilingGrid(): THREE.Object3D {
-    const shape = new THREE.Shape(outlinePoints(2).map((p) => new THREE.Vector2(p.x + p.nx * R, p.z + p.nz * R)));
-    const g = new THREE.ShapeGeometry(shape).rotateX(Math.PI / 2).translate(0, H, 0);
-    const mesh = new THREE.Mesh(g, this.material({
+    const mesh = this.fitted(this.material({
       additive: true, side: THREE.DoubleSide,
       fragment: /* glsl */ `
         uniform float uCeiling;
@@ -281,15 +318,17 @@ export class ArenaView {
           float close = 1.0 - smoothstep(10.0, 55.0, length(vView));
           gl_FragColor = vec4(uCeiling * team * hex * (0.03 + 0.18 * close) + uFlash * hex * 0.05, 1.0);
         }`,
-    }));
+    }), () => new THREE.ShapeGeometry(
+      new THREE.Shape(this.field.outlinePoints(2).map((p) => new THREE.Vector2(p.x + p.nx * R, p.z + p.nz * R))),
+    ).rotateX(Math.PI / 2).translate(0, H, 0));
     mesh.renderOrder = 1;
     return mesh;
   }
 
   /** Banked seating with light strips, a barrier with a moving LED ribbon, and a roof ring. */
   private stands(): void {
-    const outline = outlinePoints(2.4);
-    const sweep = (profile: [number, number][], material: THREE.Material) => {
+    const sweep = (profile: [number, number][], material: THREE.Material) => this.group.add(this.fitted(material, () => {
+      const outline = this.field.outlinePoints(2.4);
       const pos: number[] = [];
       const uv: number[] = [];
       const idx: number[] = [];
@@ -312,9 +351,8 @@ export class ArenaView {
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
       g.setIndex(idx);
-      const mesh = new THREE.Mesh(g, material);
-      this.group.add(mesh);
-    };
+      return g;
+    }));
 
     // Barrier between the glass and the seats, open where the goals are.
     sweep([[1.6, 0], [1.6, 7.6]], this.material({
@@ -322,7 +360,7 @@ export class ArenaView {
       fragment: /* glsl */ `
         uniform vec3 uBarrier; uniform float uStandTeam;
         void main() {
-          if (abs(vPos.x) < ${(GW + 1).toFixed(1)} && abs(vPos.z) > ${L.toFixed(1)}) discard;
+          if (abs(vPos.x) < ${(GW + 1).toFixed(1)} && abs(vPos.z) > uHalf.y) discard;
           vec3 team = teamAt(vPos.z);
           vec3 c = uBarrier + team * uStandTeam;
           // LED ribbon with moving chevrons.
@@ -417,6 +455,7 @@ export class ArenaView {
 
   /** Fill the seats. Each spectator is an instance that bobs in the vertex shader. */
   setCrowd(count: number): void {
+    this.spectators = count;
     if (this.crowd) {
       this.group.remove(this.crowd);
       this.crowd.geometry.dispose();
@@ -424,7 +463,7 @@ export class ArenaView {
       this.crowd = null;
     }
     if (count <= 0) return;
-    const outline = outlinePoints(1);
+    const outline = this.field.outlinePoints(1);
     const body = new THREE.CylinderGeometry(0.2, 0.3, 0.85, 5).translate(0, 0.42, 0).toNonIndexed();
     const head = new THREE.IcosahedronGeometry(0.19, 0).translate(0, 1.02, 0);
     const g = join(body, head);
@@ -467,9 +506,13 @@ export class ArenaView {
     const g = new THREE.CylinderGeometry(0.25, 4.6, 46, 20, 1, true).translate(0, -23, 0);
     const uv = g.getAttribute('uv');
     for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i));
-    for (const [x, z] of [[-46, -52], [46, -52], [-46, 52], [46, 52], [-50, -17], [50, -17], [-50, 17], [50, 17]]) {
+    // At the corners and along the sides.
+    for (const corner of [true, false]) for (const end of [-1, 1]) for (const side of [-1, 1]) {
       const beam = new THREE.Mesh(g, material);
-      beam.position.set(x, 34, z);
+      this.fits.push(() => {
+        const { halfWidth: w, halfLength: l } = this.field;
+        beam.position.set(side * (w + (corner ? 6 : 10)), 34, end * (corner ? l + 1 : l / 3));
+      });
       beam.renderOrder = 3;
       this.beams.push(beam);
       this.group.add(beam);
@@ -522,11 +565,15 @@ export class ArenaView {
   }
 
   private buildPads(): void {
+    this.fits.push(() => {
+      this.pads = createPads(this.size);
+      this.padLevel = this.pads.map(() => 1);
+    });
     const plate = (large: boolean) => {
       const r = large ? 1.55 : 0.72;
-      const list = this.pads.filter((p) => p.large === large);
+      const most = MOST[large ? 0 : 1];
       const g = new THREE.PlaneGeometry(r * 2.6, r * 2.6).rotateX(-Math.PI / 2);
-      const level = new THREE.InstancedBufferAttribute(new Float32Array(list.length).fill(1), 1);
+      const level = new THREE.InstancedBufferAttribute(new Float32Array(most).fill(1), 1);
       g.setAttribute('aLevel', level);
       const mesh = new THREE.InstancedMesh(g, this.material({
         glowing: true,
@@ -538,7 +585,7 @@ export class ArenaView {
             gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0);
           }`,
         fragment: '',
-      }), list.length);
+      }), most);
       (mesh.material as THREE.ShaderMaterial).fragmentShader = `${GLSL}${GLOW}
         varying vec2 vUv; varying float vLevel;
         void main() {
@@ -554,8 +601,13 @@ export class ArenaView {
           // A dark disc below it makes the plate stand out from bright ground.
           gl_FragColor = vec4(mix(off, on, vLevel), uCover * 0.72 * (1.0 - smoothstep(1.0, 1.1, r)));
         }`;
-      const m = new THREE.Matrix4();
-      list.forEach((p, i) => mesh.setMatrixAt(i, m.makeTranslation(p.x, 0.02, p.z)));
+      this.fits.push(() => {
+        const m = new THREE.Matrix4();
+        const list = this.pads.filter((p) => p.large === large);
+        list.forEach((p, i) => mesh.setMatrixAt(i, m.makeTranslation(p.x, 0.02, p.z)));
+        mesh.instanceMatrix.needsUpdate = true;
+        mesh.count = list.length;
+      });
       mesh.frustumCulled = false;
       mesh.renderOrder = BACKING;
       this.padPlates[large ? 1 : 0] = mesh;
@@ -563,7 +615,6 @@ export class ArenaView {
     };
     plate(false);
     plate(true);
-    this.pads.forEach((p, i) => { if (p.large) this.largePads.push(i); });
   }
 
   /** Show a ring on the glass where something struck it. */

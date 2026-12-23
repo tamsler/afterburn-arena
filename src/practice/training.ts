@@ -7,6 +7,9 @@ import type { ControlInput, MatchState } from '../sim/types';
 import { headingFor, practiceMatch, type AnyEvent, type Practice } from './practice';
 import { PACKS, type Pack, type PackId, type Shot } from './shots';
 
+/** Shots are made for this size, and so are the best results. */
+const SIZE = 'standard';
+
 /** Seconds before a control starts a try, since a player is often still holding one from the last. */
 const HOLD = 0.5;
 /** Seconds that a result is shown. */
@@ -27,7 +30,7 @@ const active = (i: ControlInput): boolean =>
 export function setUpShot(m: MatchState, shot: Shot): void {
   const [x, z, degrees] = shot.car;
   const held = m.cars[0].jumpHeld;
-  Object.assign(m, practiceMatch());
+  Object.assign(m, practiceMatch(SIZE));
   m.cars[0].jumpHeld = held;
   placeCar(m.cars[0], x, z, (degrees * Math.PI) / 180, BOOST.max);
   m.ball.pos = v3(...shot.ball);
@@ -38,7 +41,7 @@ export function setUpShot(m: MatchState, shot: Shot): void {
 
 /** Works through the shots of one pack. */
 export class Training implements Practice {
-  readonly match: MatchState = practiceMatch();
+  readonly match: MatchState = practiceMatch(SIZE);
   readonly pack: Pack;
   /** Which shots were made on the first try. */
   readonly results: boolean[];

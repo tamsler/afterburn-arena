@@ -64,7 +64,7 @@ describe('boost', () => {
 });
 
 describe('crowd', () => {
-  const ball = (z: number, vz: number, active = true) => crowdThreat({ pos: v3(0, 1, z), vel: v3(0, 0, vz), rot: { x: 0, y: 0, z: 0, w: 1 }, active });
+  const ball = (z: number, vz: number, active = true) => crowdThreat({ ball: { pos: v3(0, 1, z), vel: v3(0, 0, vz), rot: { x: 0, y: 0, z: 0, w: 1 }, active }, size: 'standard' });
 
   it('is moved by a ball near a goal, most of all when it is flying in', () => {
     expect(ball(0, 0)).toBeLessThan(0.05);

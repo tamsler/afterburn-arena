@@ -12,6 +12,7 @@ import { Preview } from '../src/render/preview';
 import { takeFrame } from '../src/replay/frame';
 import { CHOICES, DEFAULTS, loadSettings, saveSettings } from '../src/settings';
 import { createCar } from '../src/sim/car';
+import { FIELDS } from '../src/sim/arena';
 import { ARENA } from '../src/sim/constants';
 import { qLook, v3 } from '../src/sim/math';
 import { createMatch } from '../src/sim/match';
@@ -129,7 +130,7 @@ function stage(look: Partial<Look> = {}) {
     uGlowColor: { value: Array.from({ length: MAX_GLOWS }, () => new THREE.Color()) },
     uShade: { value: Array.from({ length: 5 }, () => new THREE.Vector4()) },
   };
-  const arena = { glows, celebrate: vi.fn(), hit: vi.fn(), goals: { score: vi.fn(), calm: vi.fn(), loose: () => [] } } as unknown as ArenaView;
+  const arena = { field: FIELDS.standard, glows, celebrate: vi.fn(), hit: vi.fn(), goals: { score: vi.fn(), calm: vi.fn(), loose: () => [] } } as unknown as ArenaView;
   const cars = match.cars.map((c, i) => new CarView(c.team, looks[i]));
   const effects = new Effects(cars, match.cars.map((c) => c.team), looks, arena, 3000, { marks: 500, dust: 200, clods: 300, rate: 1 });
   const at = (time: number) => takeFrame(match, time);

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { ArenaId } from '../../arenas';
 import type { Frame } from '../../replay/frame';
 import { FIRE_AGAIN, FIRE_WAIT, FLASHES, LAPS, WHIP, WORD_END } from '../../shows';
-import { ARENA } from '../../sim/constants';
+import type { Field } from '../../sim/arena';
 import { type Vec3, v3 } from '../../sim/math';
 import { GLSL } from '../palette';
 import { GLOW, GLOWING } from '../theme';
@@ -14,7 +14,6 @@ import { GoalReactions, REACT, type Reactions } from './reactions';
 import { BANNER, DISPLAY, stadiumGoal } from './stadium';
 import { DISC_Y, FIRES, sunGate } from './sungate';
 
-const { halfLength: L } = ARENA;
 type Shared = Record<string, THREE.IUniform>;
 
 /** How bright the edge of the mouth is. */
@@ -163,7 +162,9 @@ function fire(shared: Shared, reactions: Reactions): THREE.Mesh {
 /** Both goals in the shape of every arena. All are built at the start, and one is shown. */
 export class Goals {
   readonly group = new THREE.Group();
-  private readonly reactions = new GoalReactions();
+  private readonly reactions: GoalReactions;
+  /** What stands at each end, Blue's first. */
+  private readonly ends: THREE.Group[] = [];
   private readonly edge = { value: 0 };
   private readonly inside = { value: 0 };
   /** What only one arena shows. */
@@ -171,7 +172,8 @@ export class Goals {
   private shown: ArenaId = 'neon';
   private warm = 0;
 
-  constructor(shared: Shared) {
+  constructor(shared: Shared, field: Field) {
+    this.reactions = new GoalReactions(field);
     const { uniforms } = this.reactions;
     const solid = solidMaterial(shared, uniforms, this.edge);
     const inside = insideMaterial(shared, uniforms, this.inside);
@@ -180,7 +182,7 @@ export class Goals {
     const shapes: Record<ArenaId, THREE.BufferGeometry> = { neon: neonGate(), daylight: stadiumGoal(), dunes: sunGate(), aurora: iceCrown() };
     for (const end of [-1, 1]) {
       const at = new THREE.Group();
-      at.position.z = end * L;
+      this.ends.push(at);
       if (end < 0) at.rotation.y = Math.PI;
       this.group.add(at);
       const only = (arena: ArenaId, mesh: THREE.Mesh) => { at.add(mesh); this.parts.push({ mesh, arena }); };
@@ -190,6 +192,13 @@ export class Goals {
     }
     // The first frame draws everything, wherever it is, so that no shader has to be built during play.
     this.group.traverse((o) => { o.frustumCulled = false; });
+    this.move(field);
+  }
+
+  /** Put the goals at the ends of an arena of another size. */
+  move(field: Field): void {
+    this.reactions.field = field;
+    this.ends.forEach((at, i) => { at.position.z = (i ? 1 : -1) * field.halfLength; });
   }
 
   show(id: ArenaId): void {
@@ -214,7 +223,7 @@ export class Goals {
   /** Where sparks or snow fly during the show at the end where `pos` is, and after how many seconds. */
   loose(pos: Vec3): { what: 'sparks' | 'snow'; at: Vec3; wait: number }[] {
     const end = Math.sign(pos.z) || 1;
-    const place = ([x, y, z]: P3) => v3(x * end, y, end * (L + z));
+    const place = ([x, y, z]: P3) => v3(x * end, y, end * (this.reactions.field.halfLength + z));
     if (this.shown === 'aurora') return SNOW.map(({ at, wait }) => ({ what: 'snow', at: place(at), wait }));
     if (this.shown === 'dunes') return FIRES.flatMap((at) => [0, FIRE_AGAIN].map((more) => ({ what: 'sparks' as const, at: place(at), wait: FIRE_WAIT + 0.05 + more })));
     return [];

@@ -1,4 +1,5 @@
 import { ARENAS, type ArenaId } from './arenas';
+import { SIZES, type SizeId } from './sim/sizes';
 import { ACCENTS, BLASTS, BODIES, ORIGINAL, PAINTS, TRAILS, type Look } from './looks';
 
 export type Quality = 'low' | 'medium' | 'high';
@@ -6,6 +7,8 @@ export type Quality = 'low' | 'medium' | 'high';
 /** The look of the player's car is part of the settings. */
 export interface Settings extends Look {
   arena: ArenaId;
+  /** How large the arena is. Training always takes place in the standard size. */
+  size: SizeId;
   quality: Quality;
   shake: boolean;
   /** Horizontal field of view in degrees. */
@@ -28,6 +31,7 @@ const ids = <T extends object>(list: T) => Object.keys(list) as (keyof T)[];
 
 export const CHOICES = {
   arena: ids(ARENAS),
+  size: ids(SIZES),
   quality: ['low', 'medium', 'high'],
   shake: [true, false],
   fov: [80, 85, 90, 95, 100, 105, 110],
@@ -47,7 +51,7 @@ export const CHOICES = {
 } as const;
 
 export const DEFAULTS: Settings = {
-  arena: 'neon', quality: 'high', shake: true, fov: 100, distance: 3.2, minutes: 5, volume: 70, crowd: 60, muted: false,
+  arena: 'neon', size: 'standard', quality: 'high', shake: true, fov: 100, distance: 3.2, minutes: 5, volume: 70, crowd: 60, muted: false,
   freeBoost: 'unlimited', mode: 1, difficulty: 'rookie', ...ORIGINAL,
 };
 

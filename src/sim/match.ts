@@ -1,3 +1,4 @@
+import { FIELDS } from './arena';
 import { ballInGoal, ballIsDown, createBall, predictBall, stepBall } from './ball';
 import { createCar, limitCar, placeCar, updateCar } from './car';
 import { BOOST, DEMO, DT, MATCH } from './constants';
@@ -5,25 +6,24 @@ import { carArena, carBall, carCar } from './contacts';
 import { addTo, clone, dist, norm, sub, v3 } from './math';
 import { createPads } from './pads';
 import { nextRandom } from './rng';
+import { SIZES } from './sizes';
 import {
   attackDir, neutralInput, other, type CarState, type ControlInput, type MatchConfig, type MatchState,
   type SimEvent, type Team,
 } from './types';
 
-/** Kickoff spots for blue as [x, z]. Orange uses the same spots turned by 180 degrees. */
+/** Kickoff spots for blue as [x, z], as far from the ball in every size of arena. Orange uses the same spots turned by 180 degrees. */
 const KICKOFFS: [number, number][] = [[-19, -26], [19, -26], [-3.5, -38], [3.5, -38], [0, -44]];
-/** Respawn spots for blue as [x, z]. */
-export const RESPAWNS: [number, number][] = [[-24, -40], [24, -40], [-28, -34], [28, -34]];
 
 export function createMatch(config: Partial<MatchConfig> = {}): MatchState {
-  const full: MatchConfig = { teamSize: 1, duration: MATCH.duration, replays: false, seed: 1, practice: false, unlimitedBoost: false, ...config };
+  const full: MatchConfig = { teamSize: 1, duration: MATCH.duration, replays: false, seed: 1, size: 'standard', practice: false, unlimitedBoost: false, ...config };
   const cars: CarState[] = [];
   for (const team of (full.practice ? [0] : [0, 1]) as Team[]) {
     for (let i = 0; i < full.teamSize; i++) cars.push(createCar(cars.length, team));
   }
   const m: MatchState = {
     config: full, tick: 0, rng: full.seed | 0, phase: 'countdown', timer: MATCH.countdown,
-    clock: full.duration, overtime: false, score: [0, 0], cars, ball: createBall(), pads: createPads(),
+    clock: full.duration, overtime: false, score: [0, 0], cars, ball: createBall(), pads: createPads(full.size),
     stats: cars.map(() => ({ goals: 0, shots: 0, saves: 0, demos: 0 })),
     lastTouch: [null, null], lastTouchTeam: null, threat: null, shooter: null, lastGoal: null, winner: null,
   };
@@ -118,7 +118,7 @@ function scoreGoal(m: MatchState, conceding: Team, events: SimEvent[]): void {
 
 /** Work out whether a touch was a shot or a save by looking at where the ball now goes. */
 function judgeTouch(m: MatchState, car: CarState, events: SimEvent[]): void {
-  const heading = predictBall(m.ball, 2.5, 600).goal;
+  const heading = predictBall(m.ball, FIELDS[m.config.size], 2.5, 600).goal;
   if (m.threat === car.team && heading !== car.team && m.lastTouchTeam !== car.team) {
     m.stats[car.id].saves++;
     events.push({ type: 'save', car: car.id });
@@ -147,13 +147,14 @@ function demolish(m: MatchState, id: number, by: number, events: SimEvent[]): vo
 }
 
 function respawn(m: MatchState, c: CarState, events: SimEvent[]): void {
+  const spots = SIZES[m.config.size].respawns;
   const side = attackDir(c.team);
-  const start = Math.floor(nextRandom(m) * RESPAWNS.length);
-  for (let i = 0; i < RESPAWNS.length; i++) {
-    const [x, z] = RESPAWNS[(start + i) % RESPAWNS.length];
+  const start = Math.floor(nextRandom(m) * spots.length);
+  for (let i = 0; i < spots.length; i++) {
+    const [x, z] = spots[(start + i) % spots.length];
     const p = v3(x * side, 0.3, z * side);
     const free = dist(p, m.ball.pos) > 3 && m.cars.every((o) => o === c || o.demolished || dist(p, o.pos) > 3);
-    if (!free && i < RESPAWNS.length - 1) continue;
+    if (!free && i < spots.length - 1) continue;
     placeCar(c, p.x, p.z, side === 1 ? 0 : Math.PI, BOOST.kickoff);
     events.push({ type: 'respawn', car: c.id, pos: clone(c.pos) });
     return;
@@ -178,15 +179,16 @@ function updatePads(m: MatchState, events: SimEvent[]): void {
 const IDLE = neutralInput();
 
 function simulate(m: MatchState, inputs: ControlInput[], events: SimEvent[]): void {
+  const field = FIELDS[m.config.size];
   for (const c of m.cars) {
     if (c.demolished) {
       c.respawn -= DT;
       if (c.respawn <= 0) respawn(m, c, events);
       continue;
     }
-    updateCar(c, inputs[c.id] ?? IDLE, events);
+    updateCar(c, inputs[c.id] ?? IDLE, field, events);
     if (m.config.unlimitedBoost) c.boost = BOOST.max;
-    carArena(c);
+    carArena(c, field);
   }
   for (let i = 0; i < m.cars.length; i++) {
     for (let j = i + 1; j < m.cars.length; j++) {
@@ -199,7 +201,7 @@ function simulate(m: MatchState, inputs: ControlInput[], events: SimEvent[]): vo
   updatePads(m, events);
 
   if (!m.ball.active) return;
-  const contact = stepBall(m.ball);
+  const contact = stepBall(m.ball, field);
   if (contact && contact.strength > 1.5) {
     events.push({ type: 'bounce', strength: contact.strength, pos: contact.pos, normal: contact.normal });
   }
@@ -210,7 +212,7 @@ function simulate(m: MatchState, inputs: ControlInput[], events: SimEvent[]): vo
     m.lastTouchTeam = c.team;
   }
 
-  const conceding = ballInGoal(m.ball);
+  const conceding = ballInGoal(m.ball, field);
   if (m.phase !== 'play') return;
   if (conceding !== null) { scoreGoal(m, conceding, events); return; }
   if (m.config.practice) return;

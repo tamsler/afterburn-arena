@@ -1,7 +1,7 @@
 import type { Look } from '../looks';
 import type { Frame } from '../replay/frame';
 import { placeCar, REST_HEIGHT } from '../sim/car';
-import { ARENA } from '../sim/constants';
+import { FIELDS } from '../sim/arena';
 import { v3 } from '../sim/math';
 import type { CarState, SimEvent } from '../sim/types';
 import type { CameraPose } from './camera';
@@ -19,7 +19,6 @@ const FUSE = 0.35;
 const CIRCLE = { radius: 22, speed: 20 };
 /** Where the car stands to be looked at, away from lines and boost pads. */
 const STAND = { x: 5, z: -14 };
-const GOAL = v3(0, 1.6, ARENA.halfLength + 1);
 
 export interface PreviewStep {
   frame: Frame;
@@ -63,12 +62,13 @@ export class Preview {
    * demolished ones are, which keeps the number of lights the same.
    */
   update(dt: number, time: number, car: CarState, behind: Frame): PreviewStep {
+    const { halfLength } = FIELDS[behind.size];
     if (this.wanted !== this.shot && (this.dwell -= dt) <= 0) this.show(this.wanted);
     const { cut } = this;
     this.cut = false;
     let goal: SimEvent | null = null;
     if (this.fuse > 0 && (this.fuse -= dt) <= 0) {
-      goal = { type: 'goal', pos: GOAL, info: { team: car.team, scorer: car.id, ownGoal: false, speed: 30 } };
+      goal = { type: 'goal', pos: v3(0, 1.6, halfLength + 1), info: { team: car.team, scorer: car.id, ownGoal: false, speed: 30 } };
     }
 
     let pose: CameraPose;
@@ -83,8 +83,8 @@ export class Preview {
       // Beside and a little behind, looking at the start of the trail.
       pose = { pos: at(this.along - 0.27, CIRCLE.radius - 4.2, 1.9), look: at(this.along - 0.06, CIRCLE.radius, 0.2), up, fov: 58 };
     } else if (this.shot === 'blast') {
-      placeCar(car, 7, 31, -0.2, 100);
-      pose = { pos: v3(13, 5.5, 18), look: v3(-1, 4.5, ARENA.halfLength), up, fov: 78 };
+      placeCar(car, 7, halfLength - 20, -0.2, 100);
+      pose = { pos: v3(13, 5.5, halfLength - 33), look: v3(-1, 4.5, halfLength), up, fov: 78 };
     } else {
       this.turn += dt * 0.4;
       placeCar(car, STAND.x, STAND.z, 0, 100);

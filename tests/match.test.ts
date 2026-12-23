@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { MATCH, TICK_RATE } from '../src/sim/constants';
 import { v3 } from '../src/sim/math';
-import { createMatch, endReplay, RESPAWNS } from '../src/sim/match';
+import { createMatch, endReplay } from '../src/sim/match';
+import { SIZES } from '../src/sim/sizes';
 import { playing, put, run } from './helpers';
 import type { MatchState } from '../src/sim/types';
 
@@ -214,7 +215,7 @@ describe('demolished cars', () => {
     for (let seed = 1; seed <= 12; seed++) {
       const m = playing({ teamSize: 2, seed });
       // Everyone else waits at the spots of the blue team, except for one.
-      RESPAWNS.slice(0, 3).forEach(([x, z], i) => put(m, i + 1, v3(x, 0.29, z), v3(0, 0, 1)));
+      SIZES.standard.respawns.slice(0, 3).forEach(([x, z], i) => put(m, i + 1, v3(x, 0.29, z), v3(0, 0, 1)));
       m.cars[0].demolished = true; m.cars[0].respawn = 0.01;
       const back = run(m, 0.05).find((e) => e.type === 'respawn')!;
       for (const c of m.cars.slice(1)) expect(Math.hypot(c.pos.x - back.pos.x, c.pos.z - back.pos.z), `seed ${seed}`).toBeGreaterThan(2.5);

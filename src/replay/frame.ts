@@ -1,4 +1,5 @@
 import { clone, lerp, lerpV, qClone, qSlerp, dist, type Quat, type Vec3 } from '../sim/math';
+import type { SizeId } from '../sim/sizes';
 import type { CarState, MatchState, Team } from '../sim/types';
 
 /** Everything the renderer needs to draw one moment. Live play and replays both produce these. */
@@ -24,6 +25,8 @@ export interface CarFrame {
 
 export interface Frame {
   time: number;
+  /** How large the arena is. */
+  size: SizeId;
   cars: CarFrame[];
   ball: { pos: Vec3; rot: Quat; vel: Vec3; active: boolean };
   pads: boolean[];
@@ -39,6 +42,7 @@ const carFrame = (c: CarState): CarFrame => ({
 
 export const takeFrame = (m: MatchState, time: number): Frame => ({
   time,
+  size: m.config.size,
   cars: m.cars.map(carFrame),
   ball: { pos: clone(m.ball.pos), rot: qClone(m.ball.rot), vel: clone(m.ball.vel), active: m.ball.active },
   pads: m.pads.map((p) => p.cooldown <= 0),
@@ -49,6 +53,7 @@ export const takeFrame = (m: MatchState, time: number): Frame => ({
 export function blendFrames(a: Frame, b: Frame, t: number): Frame {
   return {
     time: lerp(a.time, b.time, t),
+    size: b.size,
     pads: b.pads,
     lastTouch: b.lastTouch,
     ball: dist(a.ball.pos, b.ball.pos) > 3 || !a.ball.active ? b.ball : {

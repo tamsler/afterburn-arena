@@ -1,4 +1,4 @@
-import { sampleArena, surface } from '../sim/arena';
+import { FIELDS, surface, type Field } from '../sim/arena';
 import { ARENA } from '../sim/constants';
 import {
   add, clamp, clone, cross, damp, dot, len, lerp, lerpV, norm, onPlane, qAxisAngle, qRotate, scale, smoothstep, sub,
@@ -23,9 +23,9 @@ const MARGIN = 0.35;
 /** Largest angle allowed between the view direction and the car. */
 const CAR_IN_VIEW = 0.45;
 
-function pushClear(p: Vec3): void {
+function pushClear(p: Vec3, field: Field): void {
   for (let i = 0; i < 6; i++) {
-    sampleArena(p.x, p.y, p.z, s);
+    field.sample(p.x, p.y, p.z, s);
     if (s.d >= MARGIN - 1e-3) return;
     const push = MARGIN - s.d;
     p.x += s.nx * push; p.y += s.ny * push; p.z += s.nz * push;
@@ -36,21 +36,21 @@ function pushClear(p: Vec3): void {
  * Bring a camera position inside the arena, with a clear view of `from`. It slides along a wall
  * rather than moving straight toward the car, which would put it inside the car.
  */
-export function keepInside(from: Vec3, to: Vec3): Vec3 {
+export function keepInside(from: Vec3, to: Vec3, field: Field): Vec3 {
   const target = clone(to);
-  pushClear(target);
+  pushClear(target, field);
   const path = sub(target, from);
   const total = len(path);
   const dir = norm(path);
   let t = 0;
   while (t < total) {
     const p = add(from, scale(dir, t));
-    const { d } = sampleArena(p.x, p.y, p.z, s);
+    const { d } = field.sample(p.x, p.y, p.z, s);
     if (d < MARGIN * 0.4 && t > 0) break;
     t += Math.max(d * 0.8, 0.05);
   }
   const out = add(from, scale(dir, Math.min(t, total)));
-  pushClear(out);
+  pushClear(out, field);
   return out;
 }
 
@@ -97,6 +97,7 @@ export class ChaseCamera {
   shake(amount: number): void { this.trauma = Math.min(1, this.trauma + amount); }
 
   update(frame: Frame, car: CarFrame, dt: number, o: CameraOptions): CameraPose {
+    const field = FIELDS[frame.size];
     this.clock += dt;
     const speed = len(car.vel);
     const forward = qRotate(car.rot, v3(0, 0, 1));
@@ -145,19 +146,19 @@ export class ChaseCamera {
     const lift = 1.05 + o.distance * 0.08;
     const anchor = add(car.pos, scale(this.up, 0.55));
     const goal = add(add(center, scale(this.dir, -(o.distance + this.stretch))), scale(this.up, lift));
-    let clear = keepInside(anchor, goal);
+    let clear = keepInside(anchor, goal, field);
     // With no room behind the car, rise away from its surface to keep it in view.
     const room = len(sub(clear, anchor));
     const least = Math.min(2, o.distance * 0.7);
     if (room < least) {
       const away = norm(add(scale(surfaceUp, 1.5), scale(this.dir, -0.5)));
-      clear = keepInside(anchor, add(clear, scale(away, (least - room) * 1.6)));
+      clear = keepInside(anchor, add(clear, scale(away, (least - room) * 1.6)), field);
     }
     // Move in from a wall quickly and back out slowly.
     const push = sub(clear, goal);
     this.pushed = lerpV(this.pushed, push, dt > 0 ? damp(len(push) > len(this.pushed) ? 20 : 5, dt) : 1);
     const pos = add(goal, this.pushed);
-    pushClear(pos);
+    pushClear(pos, field);
     // Aim a little below the horizon in car view, and at the ball line in ball view.
     const tilt = lerp(0.14, 0.1, this.mix);
     let view = norm(sub(this.dir, scale(this.up, tilt)));
@@ -203,6 +204,7 @@ export class ReplayCamera {
 
   update(frame: Frame, dt: number): CameraPose {
     const { goalTime, shotTime } = this.clip;
+    const field = FIELDS[frame.size];
     const last = this.clip.frames.find((f) => f.time >= goalTime - 0.05) ?? frame;
     const end = Math.sign(last.ball.pos.z) || 1;
     const side = this.variant % 2 ? 1 : -1;
@@ -227,9 +229,9 @@ export class ReplayCamera {
       fov = 78;
     } else {
       const spots = [
-        v3(side * (ARENA.goalHalfWidth + 5), 2.2, end * (ARENA.halfLength - 9)),
-        v3(side * 4, 1.1, end * (ARENA.halfLength + ARENA.goalDepth - 1.2)),
-        v3(side * 14, 9, end * (ARENA.halfLength - 16)),
+        v3(side * (ARENA.goalHalfWidth + 5), 2.2, end * (field.halfLength - 9)),
+        v3(side * 4, 1.1, end * (field.halfLength + ARENA.goalDepth - 1.2)),
+        v3(side * 14, 9, end * (field.halfLength - 16)),
       ];
       offset = spots[this.variant % spots.length];
       look = frame.ball.active ? ball : last.ball.pos;
@@ -239,7 +241,7 @@ export class ReplayCamera {
     if (shot !== this.lastShot || !this.aim || !this.offset) { this.aim = aim; this.offset = offset; this.lastShot = shot; }
     this.aim = lerpV(this.aim, aim, damp(12, dt));
     this.offset = lerpV(this.offset, offset, damp(5, dt));
-    const pos = keepInside(shot === 0 ? add(base, v3(0, 0.5, 0)) : look, add(base, this.offset));
+    const pos = keepInside(shot === 0 ? add(base, v3(0, 0.5, 0)) : look, add(base, this.offset), field);
     return { pos, look: add(base, this.aim), up: v3(0, 1, 0), fov };
   }
 }
@@ -251,8 +253,9 @@ export class OrbitCamera {
 
   update(frame: Frame, dt: number): CameraPose {
     this.angle += dt * 0.05;
+    const { halfWidth, halfLength } = FIELDS[frame.size];
     this.look = lerpV(this.look, v3(frame.ball.pos.x * 0.5, 2, frame.ball.pos.z * 0.5), damp(0.8, dt));
-    const pos = v3(Math.sin(this.angle) * 27, 7.5 + Math.sin(this.angle * 1.7) * 2.5, Math.cos(this.angle) * 36);
+    const pos = v3(Math.sin(this.angle) * (halfWidth - 13), 7.5 + Math.sin(this.angle * 1.7) * 2.5, Math.cos(this.angle) * (halfLength - 15));
     return { pos, look: clone(this.look), up: v3(0, 1, 0), fov: 78 };
   }
 }

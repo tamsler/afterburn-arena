@@ -65,7 +65,7 @@ export class Game {
   private readonly menu: Menu;
 
   constructor(canvas: HTMLCanvasElement, hud: HTMLElement, menu: HTMLElement, readonly settings: Settings) {
-    this.world = new World(canvas, settings.quality, settings.arena);
+    this.world = new World(canvas, settings.quality, settings.arena, settings.size);
     this.sound = new Sound(settings);
     this.hud = new Hud(hud, this.bindings);
     this.menu = new Menu(menu, settings, this.bests, this.bindings, {
@@ -76,7 +76,7 @@ export class Game {
       resume: () => this.resume(),
       restart: () => { if (this.practice instanceof Training) this.startPractice(this.practice.pack.id); else this.start(); },
       quit: () => this.toMenu(),
-      change: (s, key) => { saveSettings(s); this.world.setQuality(s.quality); this.world.setArena(s.arena); this.sound.changed(key); this.setFreeBoost(); this.changeLook(key); },
+      change: (s, key) => { saveSettings(s); this.world.setQuality(s.quality); this.world.setArena(s.arena); this.sound.changed(key); this.setFreeBoost(); this.changeLook(key); if (key === 'size' && this.mode === 'menu') this.startBackdrop(); },
       screen: (name) => { if (name === 'car') this.openPreview(); else this.closePreview(); },
       focus: (key) => this.preview?.focus(key),
       sound: (name) => this.sound.menu(name),
@@ -106,7 +106,7 @@ export class Game {
 
   /** Bots play each other behind the menu. */
   private startBackdrop(): void {
-    this.setup(createMatch({ teamSize: 2, seed: Math.floor(Math.random() * 1e9), duration: 3600 }), true);
+    this.setup(createMatch({ teamSize: 2, seed: Math.floor(Math.random() * 1e9), duration: 3600, size: this.settings.size }), true);
   }
 
   private toMenu(): void {
@@ -118,18 +118,18 @@ export class Game {
   }
 
   private start(): void {
-    const { mode, minutes } = this.settings;
+    const { mode, minutes, size } = this.settings;
     this.mode = 'match';
     this.practice = null;
     this.setup(createMatch({
-      teamSize: mode, duration: minutes * 60, replays: true, seed: Math.floor(Math.random() * 1e9),
+      teamSize: mode, duration: minutes * 60, size, replays: true, seed: Math.floor(Math.random() * 1e9),
     }), false);
     this.enter('match');
   }
 
   private startPractice(what: 'free' | PackId): void {
     this.mode = 'practice';
-    this.practice = what === 'free' ? new FreePlay(true) : new Training(what);
+    this.practice = what === 'free' ? new FreePlay(true, this.settings.size) : new Training(what);
     this.setFreeBoost();
     this.setup(this.practice.match, false);
     this.enter(what === 'free' ? 'free' : 'training');
@@ -168,6 +168,7 @@ export class Game {
     this.sound.cut();
     this.recorder.clear();
     this.loop.reset();
+    this.world.setSize(match.config.size);
     this.world.setCars(match.cars.map((c) => ({ team: c.team, look: c.id === PLAYER && !allBots ? this.look : botLook(c.id, c.team) })));
     this.prev = this.next = takeFrame(match, 0);
     this.chase.snap();

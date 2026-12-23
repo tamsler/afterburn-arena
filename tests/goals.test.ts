@@ -10,12 +10,13 @@ import { KINDS, mouthEdge } from '../src/render/goals/parts';
 import { danger, GoalReactions } from '../src/render/goals/reactions';
 import { SHOW } from '../src/shows';
 import { ARENA, BALL } from '../src/sim/constants';
-import { sampleArena } from '../src/sim/arena';
+import { FIELDS } from '../src/sim/arena';
 import { v3 } from '../src/sim/math';
 
-const { goalHalfWidth: GW, goalHeight: GH, halfLength: L } = ARENA;
+const { goalHalfWidth: GW, goalHeight: GH } = ARENA;
+const L = FIELDS.standard.halfLength;
 /** How far a point in goal space is from the nearest surface that cars and the ball touch. Outside it is negative. */
-const room = ([x, y, z]: number[]) => sampleArena(x, y, L + z, { d: 0, nx: 0, ny: 0, nz: 0 }).d;
+const room = ([x, y, z]: number[]) => FIELDS.standard.sample(x, y, L + z, { d: 0, nx: 0, ny: 0, nz: 0 }).d;
 
 /** Points all over the surface of a shape. */
 function points(g: THREE.BufferGeometry, fine = 6): number[][] {
@@ -74,7 +75,7 @@ describe('shape of the goals', () => {
       .filter(([ya, yb, za, zb]) => !(za < mouth + 1e-4 && zb < mouth + 1e-4) && Math.max(ya, yb) > 0.1);
     expect(open).toEqual([]);
     // What moves it must not depend on the pattern, which jumps at those edges.
-    const vertex = insideMaterial({}, new GoalReactions().uniforms, { value: 0 }).vertexShader;
+    const vertex = insideMaterial({}, new GoalReactions(FIELDS.standard).uniforms, { value: 0 }).vertexShader;
     expect(vertex.match(/\buv\b/g)).toHaveLength(1);
   });
 
@@ -161,20 +162,20 @@ describe('danger', () => {
   const ball = (x: number, z: number, vx: number, vz: number, y = BALL.radius) => ({ active: true, pos: v3(x, y, z), vel: v3(vx, 0, vz) }) as Parameters<typeof danger>[0];
 
   it('grows as a shot gets closer, at the goal it flies to', () => {
-    const near = [10, 25, 35, 45, 50].map((z) => danger(ball(2, z, 0, 25), 1));
+    const near = [10, 25, 35, 45, 50].map((z) => danger(ball(2, z, 0, 25), 1, FIELDS.standard));
     expect([...near].sort((a, b) => a - b)).toEqual(near);
     expect(near[0]).toBeLessThan(0.4);
     expect(near[4]).toBe(1);
-    expect(danger(ball(2, 45, 0, 25), -1)).toBe(0);
-    expect(danger(ball(2, -45, 0, -25), -1)).toBeCloseTo(near[3], 10);
+    expect(danger(ball(2, 45, 0, 25), -1, FIELDS.standard)).toBe(0);
+    expect(danger(ball(2, -45, 0, -25), -1, FIELDS.standard)).toBeCloseTo(near[3], 10);
   });
 
   it('is none for a ball that rests, flies away, misses or is out of play', () => {
-    expect(danger(ball(0, 48, 0, 0), 1)).toBe(0);
-    expect(danger(ball(0, 48, 0, -20), 1)).toBe(0);
-    expect(danger(ball(20, 40, 5, 20), 1)).toBe(0);
-    expect(danger(ball(0, 45, 0, 25, 14), 1)).toBe(0);
-    expect(danger({ ...ball(0, 48, 0, 20), active: false }, 1)).toBe(0);
+    expect(danger(ball(0, 48, 0, 0), 1, FIELDS.standard)).toBe(0);
+    expect(danger(ball(0, 48, 0, -20), 1, FIELDS.standard)).toBe(0);
+    expect(danger(ball(20, 40, 5, 20), 1, FIELDS.standard)).toBe(0);
+    expect(danger(ball(0, 45, 0, 25, 14), 1, FIELDS.standard)).toBe(0);
+    expect(danger({ ...ball(0, 48, 0, 20), active: false }, 1, FIELDS.standard)).toBe(0);
   });
 });
 
@@ -185,7 +186,7 @@ describe('reactions', () => {
   const copy = (r: GoalReactions) => structuredClone({ near: r.uniforms.uNear.value, run: r.uniforms.uRun.value, age: r.uniforms.uAge.value, turn: r.uniforms.uTurn.value });
 
   it('makes one goal livelier, and calms down when the danger is over', () => {
-    const r = new GoalReactions();
+    const r = new GoalReactions(FIELDS.standard);
     for (let i = 0; i < 30; i++) r.update(1 / 60, shot);
     const { near, run } = copy(r);
     expect(near[1]).toBeGreaterThan(0.9);
@@ -196,7 +197,7 @@ describe('reactions', () => {
   });
 
   it('puts on the show at the goal where the ball went in, and ends it by itself', () => {
-    const r = new GoalReactions();
+    const r = new GoalReactions(FIELDS.standard);
     r.score(v3(3, 2, -(L + 1)), blue);
     const u = r.uniforms;
     expect(u.uAge.value[0]).toBe(0);
@@ -209,7 +210,7 @@ describe('reactions', () => {
   });
 
   it('runs on game time: a pause stops it, and slow motion slows it', () => {
-    const r = new GoalReactions();
+    const r = new GoalReactions(FIELDS.standard);
     r.score(v3(0, 1, L + 1), blue);
     r.update(0.5, shot);
     const before = copy(r);
@@ -220,7 +221,7 @@ describe('reactions', () => {
   });
 
   it('is over at once when it is calmed', () => {
-    const r = new GoalReactions();
+    const r = new GoalReactions(FIELDS.standard);
     r.score(v3(0, 1, L + 1), blue);
     for (let i = 0; i < 30; i++) r.update(1 / 60, shot);
     r.calm();
@@ -229,7 +230,7 @@ describe('reactions', () => {
   });
 
   it('ignores explosions elsewhere in the field', () => {
-    const r = new GoalReactions();
+    const r = new GoalReactions(FIELDS.standard);
     r.score(v3(0, 1, 5), blue);
     expect(Math.min(...copy(r).age)).toBeGreaterThan(SHOW);
   });
@@ -237,7 +238,7 @@ describe('reactions', () => {
 
 describe('what flies during the show', () => {
   it('starts at the goal where the ball went in, and only in arenas that have it', () => {
-    const goals = new Goals({ uTime: { value: 0 }, uExcite: { value: 0 }, uFlash: { value: new THREE.Color() }, uCover: { value: 0 } });
+    const goals = new Goals({ uTime: { value: 0 }, uExcite: { value: 0 }, uFlash: { value: new THREE.Color() }, uCover: { value: 0 } }, FIELDS.standard);
     const kinds = { neon: [], daylight: [], dunes: ['sparks'], aurora: ['snow'] } as const;
     for (const [id, want] of Object.entries(kinds)) {
       goals.show(id as keyof typeof kinds);

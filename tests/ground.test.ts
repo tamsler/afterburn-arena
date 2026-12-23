@@ -9,6 +9,7 @@ import { contacts, fitPatch, Ground, type Contact } from '../src/render/ground';
 import { ParticleBuffer } from '../src/render/particles';
 import { takeFrame, type Frame } from '../src/replay/frame';
 import { qLook, v3 } from '../src/sim/math';
+import { FIELDS } from '../src/sim/arena';
 import { ARENA } from '../src/sim/constants';
 import type { ControlInput, SimEvent } from '../src/sim/types';
 import { playing, put, run } from './helpers';
@@ -19,7 +20,7 @@ const glows = {
   uGlowPos: { value: Array.from({ length: MAX_GLOWS }, () => new THREE.Vector4(0, -100, 0, 1)) },
   uGlowColor: { value: Array.from({ length: MAX_GLOWS }, () => new THREE.Color(0, 0, 0)) },
 };
-const arena = { glows, shared: { uShade: { value: Array.from({ length: 5 }, () => new THREE.Vector4()) } } } as unknown as ArenaView;
+const arena = { field: FIELDS.standard, glows, shared: { uShade: { value: Array.from({ length: 5 }, () => new THREE.Vector4()) } } } as unknown as ArenaView;
 const LIMITS = { marks: 4000, dust: 600, clods: 1600, rate: 1 };
 
 type Plan = [seconds: number, input: Partial<ControlInput>][];
@@ -350,7 +351,7 @@ describe('strikes on the ground', () => {
     expect(demo(6)).toBe(0);
     expect(demo(0.3, 0.5)).toBeGreaterThan(0.9); // time turned back
     const goal = (z: number) => effects.event({ type: 'goal', info: { team: 0, scorer: 0, ownGoal: false, speed: 20 }, pos: v3(0, 0.93, z) }, frame).soil;
-    expect(goal(ARENA.halfLength + 1.2)).toBeGreaterThan(0.5);
+    expect(goal(FIELDS.standard.halfLength + 1.2)).toBeGreaterThan(0.5);
     expect(effects.event({ type: 'hit', car: 0, pos: v3(), normal: v3(0, 1, 0), strength: 30 } as SimEvent, frame).soil).toBe(0);
   });
 
@@ -371,21 +372,21 @@ describe('strikes on the ground', () => {
   it('scorch the field in front of the goal in every style, and only on flat ground', () => {
     for (const side of [-1, 1]) for (const x of [-8.2, 0, 8.2]) for (const [style, explode] of Object.entries(EXPLODE)) {
       const found: number[] = [];
-      const kit = new Proxy({}, { get: (_, k) => (k === 'scorch' ? (p: { x: number; y: number; z: number }, r: number) => {
-        expect(Math.abs(p.z), style).toBeLessThan(ARENA.halfLength - 1);
+      const kit = new Proxy({}, { get: (_, k) => (k === 'field' ? () => FIELDS.standard : k === 'scorch' ? (p: { x: number; y: number; z: number }, r: number) => {
+        expect(Math.abs(p.z), style).toBeLessThan(FIELDS.standard.halfLength - 1);
         expect(p.y).toBeLessThan(1);
-        found.push(fitPatch(p.x, p.z, r));
+        found.push(fitPatch(p.x, p.z, r, FIELDS.standard));
       } : () => {}) }) as BlastKit;
-      explode(kit, v3(x, 0.93, side * (ARENA.halfLength + 1.2)), new THREE.Color());
+      explode(kit, v3(x, 0.93, side * (FIELDS.standard.halfLength + 1.2)), new THREE.Color());
       expect(found.length, style).toBe(1);
       expect(found[0], `${style} at ${x}`).toBeGreaterThan(1.5);
     }
   });
 
   it('fit a patch between the walls', () => {
-    expect(fitPatch(0, 0, 5)).toBe(5);
-    expect(fitPatch(ARENA.halfWidth - 1, 0, 5)).toBe(0);
-    const near = fitPatch(ARENA.halfWidth - ARENA.curve - 2, 0, 5);
+    expect(fitPatch(0, 0, 5, FIELDS.standard)).toBe(5);
+    expect(fitPatch(FIELDS.standard.halfWidth - 1, 0, 5, FIELDS.standard)).toBe(0);
+    const near = fitPatch(FIELDS.standard.halfWidth - ARENA.curve - 2, 0, 5, FIELDS.standard);
     expect(near).toBeGreaterThan(1);
     expect(near).toBeLessThan(2.1);
   });

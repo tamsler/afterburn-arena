@@ -3,7 +3,7 @@ import { FixedLoop } from '../src/loop';
 import { ChaseCamera, keepInside, OrbitCamera, ReplayCamera } from '../src/render/camera';
 import { takeFrame } from '../src/replay/frame';
 import { AFTER_GOAL, BEFORE_GOAL, Playback, Recorder, replaySpeed } from '../src/replay/replay';
-import { sampleArena, surface } from '../src/sim/arena';
+import { FIELDS, surface } from '../src/sim/arena';
 import { DT, TICK_RATE } from '../src/sim/constants';
 import { dist, dot, len, norm, sub, v3 } from '../src/sim/math';
 import { createMatch, stepMatch } from '../src/sim/match';
@@ -104,7 +104,7 @@ describe('replay', () => {
 describe('cameras', () => {
   const s = surface();
   const options = { distance: 3.2, fov: 100, shake: true };
-  const inside = (p: { x: number; y: number; z: number }) => sampleArena(p.x, p.y, p.z, s).d;
+  const inside = (p: { x: number; y: number; z: number }) => FIELDS.standard.sample(p.x, p.y, p.z, s).d;
 
   it('stays inside when the car backs against walls, corners and goals', () => {
     for (const [x, z, fx, fz] of [[39.2, 0, -1, 0], [-39.2, 5, 1, 0], [20, 50, 0, -1], [34, 44, -1, -1], [0, 58, 0, -1], [8.4, 52, -1, 0]]) {
@@ -219,7 +219,7 @@ describe('cameras', () => {
     }
     const orbit = new OrbitCamera();
     for (let i = 0; i < 3000; i++) expect(inside(orbit.update(clip.frames[0], 1 / 10).pos)).toBeGreaterThan(1);
-    expect(inside(keepInside(v3(0, 1, 0), v3(100, 30, 0)))).toBeGreaterThan(0.2);
+    expect(inside(keepInside(v3(0, 1, 0), v3(100, 30, 0), FIELDS.standard))).toBeGreaterThan(0.2);
   });
 });
 

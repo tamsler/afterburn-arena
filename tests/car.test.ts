@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { forwardOf, placeCar, upOf } from '../src/sim/car';
-import { ARENA, BALL, BOOST, CAR, MATCH, TICK_RATE } from '../src/sim/constants';
+import { BALL, BOOST, CAR, MATCH, TICK_RATE } from '../src/sim/constants';
 import { dot, len, v3 } from '../src/sim/math';
-import { sampleArena, surface } from '../src/sim/arena';
+import { FIELDS, surface } from '../src/sim/arena';
 import { playing, put, run } from './helpers';
 
 const onFloor = (x = 0, z = -20) => { const m = playing(); placeCar(m.cars[0], x, z, 0, 33); return m; };
@@ -90,7 +90,7 @@ describe('walls and ceiling', () => {
   /** On the side wall at a height of 9, driving level along it. */
   const alongWall = (speed: number) => {
     const m = playing();
-    put(m, 0, v3(ARENA.halfWidth - 0.29, 9, -35), v3(0, 0, 1), v3(-1, 0, 0), v3(0, 0, speed));
+    put(m, 0, v3(FIELDS.standard.halfWidth - 0.29, 9, -35), v3(0, 0, 1), v3(-1, 0, 0), v3(0, 0, speed));
     m.cars[0].boost = 100;
     return m;
   };
@@ -124,7 +124,7 @@ describe('walls and ceiling', () => {
     const a = (degrees * Math.PI) / 180;
     const m = playing();
     const c = m.cars[0];
-    put(m, 0, v3(ARENA.halfWidth - 10, 0.29, -30), v3(Math.sin(a), 0, Math.cos(a)), v3(0, 1, 0), v3(Math.sin(a) * 23, 0, Math.cos(a) * 23));
+    put(m, 0, v3(FIELDS.standard.halfWidth - 10, 0.29, -30), v3(Math.sin(a), 0, Math.cos(a)), v3(0, 1, 0), v3(Math.sin(a) * 23, 0, Math.cos(a) * 23));
     let onCeiling = false;
     run(m, 3, () => { c.boost = 100; return { throttle: 1, boost: true }; }, () => {
       expect(c.wheelContacts).toBeGreaterThan(2);
@@ -166,7 +166,7 @@ describe('walls and ceiling', () => {
       run(m, 1.5, c, () => {
         const p = m.cars[0].pos;
         expect(Number.isFinite(p.x + p.y + p.z)).toBe(true);
-        expect(sampleArena(p.x, p.y, p.z, s).d).toBeGreaterThan(-0.05);
+        expect(FIELDS.standard.sample(p.x, p.y, p.z, s).d).toBeGreaterThan(-0.05);
       });
     }
   });
@@ -362,7 +362,7 @@ describe('jumps and dodges', () => {
         dodged ||= ev.some((e) => e.type === 'dodge');
         if (!dodged || !c.grounded) return;
         landed = true;
-        sampleArena(c.pos.x, c.pos.y, c.pos.z, s);
+        FIELDS.standard.sample(c.pos.x, c.pos.y, c.pos.z, s);
         expect(dot(upOf(c), v3(s.nx, s.ny, s.nz)), `x ${x}, facing ${fx},${fz}`).toBeGreaterThan(0.85);
         return true;
       });

@@ -1,17 +1,18 @@
 import * as THREE from 'three';
 import type { Frame } from '../../replay/frame';
+import type { Field } from '../../sim/arena';
 import { ARENA } from '../../sim/constants';
 import { SHOW } from '../../shows';
 import { clamp, smoothstep } from '../../sim/math';
 import type { Vec3 } from '../../sim/math';
 import { TEAM_COLOR } from '../palette';
 
-const { halfLength: L, goalHalfWidth: GW, goalHeight: GH } = ARENA;
+const { goalHalfWidth: GW, goalHeight: GH } = ARENA;
 const NONE = 99;
 
 /** How much danger a goal is in, from 0 to 1: the ball flies at it and will soon be there. `end` is 1 for Orange's goal. */
-export function danger({ active, pos, vel }: Frame['ball'], end: 1 | -1): number {
-  const left = L - pos.z * end;
+export function danger({ active, pos, vel }: Frame['ball'], end: 1 | -1, { halfLength }: Field): number {
+  const left = halfLength - pos.z * end;
   const speed = vel.z * end;
   if (!active || speed < 2) return 0;
   const time = Math.max(left, 0) / speed;
@@ -35,10 +36,12 @@ export type Reactions = ReturnType<typeof uniforms>;
 export class GoalReactions {
   readonly uniforms = uniforms();
 
+  constructor(public field: Field) {}
+
   update(dt: number, ball: Frame['ball']): void {
     const u = this.uniforms;
     for (const i of [0, 1]) {
-      const want = danger(ball, i ? 1 : -1);
+      const want = danger(ball, i ? 1 : -1, this.field);
       const near = u.uNear.value[i] += (want - u.uNear.value[i]) * (1 - Math.exp(-dt * (want > u.uNear.value[i] ? 9 : 2.5)));
       const age = u.uAge.value[i] = Math.min(u.uAge.value[i] + dt, NONE);
       const show = clamp(1 - age / SHOW, 0, 1);
@@ -49,14 +52,14 @@ export class GoalReactions {
 
   /** A goal was scored, by a team with this color. */
   score(pos: Vec3, color: THREE.Color): void {
-    if (Math.abs(pos.z) < L - 2) return;
+    if (Math.abs(pos.z) < this.field.halfLength - 2) return;
     const u = this.uniforms;
     const i = pos.z > 0 ? 1 : 0;
     const end = i ? 1 : -1;
     u.uAge.value[i] = 0;
     u.uShow.value[i].copy(color);
     // Goal space at the other end is turned round, so x changes sign with z.
-    u.uBlast.value[i].set(pos.x * end, pos.y, pos.z * end - L);
+    u.uBlast.value[i].set(pos.x * end, pos.y, pos.z * end - this.field.halfLength);
   }
 
   /** End a show at once. */

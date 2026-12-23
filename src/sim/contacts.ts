@@ -1,4 +1,4 @@
-import { sampleArena, surface } from './arena';
+import { surface, type Field } from './arena';
 import { limitBall } from './ball';
 import { BALL, BUMP, CAR, HIT } from './constants';
 import { curve, forwardOf, inverseMassAt, limitCar, pushCar, spinFromImpulse, upOf, velocityAt } from './car';
@@ -20,15 +20,15 @@ const s = surface();
 
 export const boxCenter = (c: CarState): Vec3 => add(c.pos, scale(upOf(c), OY));
 
-export function carArena(c: CarState): void {
-  if (sampleArena(c.pos.x, c.pos.y, c.pos.z, s).d > BODY_REACH) return;
+export function carArena(c: CarState, field: Field): void {
+  if (field.sample(c.pos.x, c.pos.y, c.pos.z, s).d > BODY_REACH) return;
   for (let pass = 0; pass < 4; pass++) {
     let depth = 0;
     let arm = v3();
     let n = v3();
     for (const p of BODY_POINTS) {
       const a = qRotate(c.rot, p);
-      sampleArena(c.pos.x + a.x, c.pos.y + a.y, c.pos.z + a.z, s);
+      field.sample(c.pos.x + a.x, c.pos.y + a.y, c.pos.z + a.z, s);
       if (-s.d > depth) { depth = -s.d; arm = a; n = v3(s.nx, s.ny, s.nz); }
     }
     if (depth <= 0) return;

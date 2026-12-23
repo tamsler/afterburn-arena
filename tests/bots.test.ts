@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Bots } from '../src/bots/bots';
 import { findIntercept } from '../src/bots/estimate';
+import { FIELDS } from '../src/sim/arena';
 import { predictBall } from '../src/sim/ball';
 import { placeCar } from '../src/sim/car';
 import { ARENA, TICK_RATE } from '../src/sim/constants';
@@ -15,7 +16,7 @@ describe('prediction', () => {
     const m = playing();
     m.ball.pos = v3(5, 6, 0);
     m.ball.vel = v3(14, 4, 20);
-    const { samples } = predictBall(m.ball, 3);
+    const { samples } = predictBall(m.ball, FIELDS.standard, 3);
     let i = 0;
     for (let t = 1; t <= 3 * TICK_RATE; t++) {
       stepMatch(m, []);
@@ -27,7 +28,7 @@ describe('prediction', () => {
     const m = playing();
     placeCar(m.cars[0], 0, -30, 0, 33);
     m.ball.pos = v3(0, 0.93, 0);
-    const hit = findIntercept(m.cars[0], predictBall(m.ball, 4).samples, 2);
+    const hit = findIntercept(m.cars[0], predictBall(m.ball, FIELDS.standard, 4).samples, 2);
     expect(hit.reachable).toBe(true);
     expect(hit.t).toBeGreaterThan(1);
     expect(hit.t).toBeLessThan(3);
@@ -96,7 +97,7 @@ describe('behavior', () => {
   it('frees itself from its roof and from a corner', () => {
     for (const setup of [
       (m: MatchState) => put(m, 0, v3(0, 0.6, -20), v3(0, 0, 1), v3(0, -1, 0)),
-      (m: MatchState) => placeCar(m.cars[0], ARENA.goalHalfWidth - 0.6, -ARENA.halfLength - ARENA.goalDepth + 1, Math.PI * 0.8, 0),
+      (m: MatchState) => placeCar(m.cars[0], ARENA.goalHalfWidth - 0.6, -FIELDS.standard.halfLength - ARENA.goalDepth + 1, Math.PI * 0.8, 0),
     ]) {
       const m = playing();
       setup(m);

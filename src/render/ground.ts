@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { CarFrame } from '../replay/frame';
-import { sampleArena, surface } from '../sim/arena';
+import { surface, type Field } from '../sim/arena';
 import { CAR } from '../sim/constants';
 import { add, cross, qRotate, type Vec3 } from '../sim/math';
 import { MAX_GLOWS, type ArenaView } from './arena';
@@ -73,23 +73,23 @@ const LIT = /* glsl */ `
 
 const probe = surface();
 /** Whether the floor is flat here, and not curving up into a wall. */
-const flat = (x: number, z: number): boolean => { sampleArena(x, 0.01, z, probe); return probe.ny > 0.999 && probe.d < 0.02; };
+const flat = (x: number, z: number, field: Field): boolean => { field.sample(x, 0.01, z, probe); return probe.ny > 0.999 && probe.d < 0.02; };
 
 /** Where a flame from here in this direction meets the floor, and how strongly, from 0 to 1. */
-export function flameOnFloor(from: Vec3, dir: Vec3): { x: number; z: number; power: number } | null {
+export function flameOnFloor(from: Vec3, dir: Vec3, field: Field): { x: number; z: number; power: number } | null {
   if (dir.y > -0.15) return null;
   const far = Math.max(0, (from.y - 0.03) / -dir.y);
   if (far > FLAME) return null;
   const [x, z] = [from.x + dir.x * far, from.z + dir.z * far];
-  return flat(x, z) ? { x, z, power: 1 - far / FLAME } : null;
+  return flat(x, z, field) ? { x, z, power: 1 - far / FLAME } : null;
 }
 
 /** How large a round patch of at most this radius can be here without running into a wall. */
-export function fitPatch(x: number, z: number, radius: number): number {
-  if (!flat(x, z)) return 0;
+export function fitPatch(x: number, z: number, radius: number, field: Field): number {
+  if (!flat(x, z, field)) return 0;
   for (let r = radius; r > 0.5; r *= 0.88) {
     let fits = true;
-    for (let i = 0; i < 16 && fits; i++) fits = flat(x + Math.cos((i * Math.PI) / 8) * r, z + Math.sin((i * Math.PI) / 8) * r);
+    for (let i = 0; i < 16 && fits; i++) fits = flat(x + Math.cos((i * Math.PI) / 8) * r, z + Math.sin((i * Math.PI) / 8) * r, field);
     if (fits) return r;
   }
   return 0;
@@ -113,7 +113,7 @@ export class Marks {
   private until = -Infinity;
   private live = false;
 
-  constructor(readonly capacity: number, arena: ArenaView) {
+  constructor(readonly capacity: number, private readonly arena: ArenaView) {
     const g = new THREE.InstancedBufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3));
     g.setIndex([0, 1, 2, 0, 2, 3]);
@@ -230,7 +230,7 @@ export class Marks {
   /** Burn a round patch into the floor. A replay shows the one that is there already. */
   scorch(x: number, z: number, radius: number, power: number, time: number): void {
     if (time <= this.until) return;
-    const r = fitPatch(x, z, radius);
+    const r = fitPatch(x, z, radius, this.arena.field);
     if (!r) return;
     const side = (dz: number): Edge => ({ x, z: z + dz * r, nx: r, nz: 0, u: dz, tear: power, smear: (time * 0.37) % 1 });
     this.piece(side(-1), side(1), 2, time);
@@ -384,7 +384,7 @@ export class Ground {
   private readonly landed: { force: number; at: number }[] = [];
   private now = 0;
 
-  constructor(arena: ArenaView, private readonly limits: GroundLimits) {
+  constructor(private readonly arena: ArenaView, private readonly limits: GroundLimits) {
     this.marks = new Marks(limits.marks, arena);
     const quad = new THREE.PlaneGeometry(2, 2);
     this.dust = new ParticleBuffer(limits.dust, quad, (time) => dustMaterial(arena, time, this.ball));
@@ -447,7 +447,7 @@ export class Ground {
   /** Something strikes the floor here, with a power from 0 to 1. Dust rolls outward, and clods fly up. */
   strike(x: number, z: number, power: number, { dust = 12, clods = 12, speed = 4, size = 1, from = 0.1 } = {}): void {
     // Where the floor curves up into a wall, soil would start behind the glass.
-    if (!flat(x, z)) return;
+    if (!flat(x, z, this.arena.field)) return;
     const share = (n: number) => { const want = n * power * this.limits.rate; return Math.floor(want) + (Math.random() < want % 1 ? 1 : 0); };
     for (let i = share(dust); i > 0; i--) {
       const a = rand(0, Math.PI * 2);
@@ -477,7 +477,7 @@ export class Ground {
 
   /** A flame blows from here in this direction. Call once for each sixtieth of a second. */
   blow(from: Vec3, dir: Vec3): void {
-    const at = flameOnFloor(from, dir);
+    const at = flameOnFloor(from, dir, this.arena.field);
     if (!at) return;
     const { x, z, power } = at;
     if (Math.random() >= 1.1 * power * this.limits.rate) return;
@@ -491,7 +491,7 @@ export class Ground {
   /** Something explodes this far across. Above the floor by more than that, the floor does not notice. Returns how much it does. */
   explode(pos: Vec3, radius: number, time: number): number {
     const power = 1 - THREE.MathUtils.smoothstep(pos.y, radius * 0.35, radius);
-    if (power <= 0.05 || !flat(pos.x, pos.z)) return 0;
+    if (power <= 0.05 || !flat(pos.x, pos.z, this.arena.field)) return 0;
     this.marks.scorch(pos.x, pos.z, radius, 0.35 + 0.65 * power, time);
     this.strike(pos.x, pos.z, power, { dust: 34, clods: 70, speed: 3 + radius, size: 1 + radius * 0.2, from: radius * 0.2 });
     return power;

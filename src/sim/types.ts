@@ -1,3 +1,4 @@
+import type { SizeId } from './sizes';
 import type { Quat, Vec3 } from './math';
 
 /** Blue (0) defends -Z and attacks +Z. Orange (1) defends +Z and attacks -Z. */
@@ -106,6 +107,8 @@ export interface MatchConfig {
   /** When true, the match waits in the replay phase after a goal until `endReplay` is called. */
   replays: boolean;
   seed: number;
+  /** How large the arena is. */
+  size: SizeId;
   /**
    * One car alone with the ball. Play starts at once, the clock stands still, and after a goal the
    * match waits in the goal phase until someone puts the ball back.

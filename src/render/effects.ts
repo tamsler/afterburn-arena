@@ -65,6 +65,7 @@ export class Effects {
   /** How much soil the explosion being set off throws up. */
   private thrown = 0;
   private readonly kit: BlastKit = {
+    field: () => this.arena.field,
     scorch: (pos, radius) => { this.thrown = Math.max(this.thrown, this.ground.explode(pos, radius, this.now)); },
     burst: (...a) => this.burst(...a),
     wave: (kind, pos, normal, color, size, life, power) => this.wave(kind, pos, normal, color, size, life, power, this.now),
@@ -352,7 +353,7 @@ export class Effects {
       const boosting = c.boosting && !c.demolished;
       if (boosting) {
         const back = new THREE.Vector3(0, 0, -1).transformDirection(m);
-        this.ground.soil[i].flame = Math.max(...view.nozzles.map((n) => flameOnFloor(n.clone().applyMatrix4(m), back)?.power ?? 0));
+        this.ground.soil[i].flame = Math.max(...view.nozzles.map((n) => flameOnFloor(n.clone().applyMatrix4(m), back, this.arena.field)?.power ?? 0));
       }
       if (this.looks[i].trail === 'helix') this.wind(i, boosting ? m : null, time, camera);
       else {
@@ -385,9 +386,10 @@ export class Effects {
     this.ballTrail.update(time, camera, ball.active && ballSpeed > 14 ? new THREE.Vector3(ball.pos.x, ball.pos.y, ball.pos.z) : null, Math.min(0.75, ballSpeed / 55));
 
     if (time < this.confettiUntil) {
+      const { halfWidth, halfLength } = this.arena.field;
       for (let k = 0; k < ticks * 7; k++) {
         const color = Math.random() < 0.6 ? this.confettiColor.clone().multiplyScalar(1.4) : new THREE.Color(1.3, 1.3, 1.3);
-        this.particles.emit(rand(-34, 34), rand(14, 19), rand(-44, 44), rand(-2, 2), rand(-3, -1), rand(-2, 2), { color, size: 0.09, life: 3.4, drag: 0.6, gravity: 0.9 });
+        this.particles.emit(rand(6 - halfWidth, halfWidth - 6), rand(14, 19), rand(7 - halfLength, halfLength - 7), rand(-2, 2), rand(-3, -1), rand(-2, 2), { color, size: 0.09, life: 3.4, drag: 0.6, gravity: 0.9 });
       }
     }
 

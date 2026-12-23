@@ -1,7 +1,7 @@
 import type { Frame } from '../replay/frame';
 import type { Settings } from '../settings';
 import { GROUND, type ArenaId } from '../arenas';
-import { ARENA } from '../sim/constants';
+import { FIELDS } from '../sim/arena';
 import type { SimEvent } from '../sim/types';
 import type { Soil } from '../turf';
 import { CarVoice } from './car';
@@ -200,12 +200,12 @@ export class Sound {
     for (const { name, strength, pitch } of this.after.advance(dt * rate)) {
       // Like the explosion it is heard everywhere, but from the side where the goal is. The short slow motion
       // of a live goal does not bend it, so that its tones fit the horn. In a replay it is slowed like the rest.
-      const { pan } = place({ x: 0, y: 4, z: this.end * ARENA.halfLength }, ear);
+      const { pan } = place({ x: 0, y: 4, z: this.end * FIELDS[frame.size].halfLength }, ear);
       this.shoot({ name, strength, pitch, pos: null, car: null }, { gain: 1, pan }, show === 'live' ? 1 : rate, chain.arena);
     }
     chain.arenaGate.to(inMenu ? 0 : 1, 0.04);
     chain.crowdGate.to(inMenu || practice ? 0.5 : 1, 0.15);
-    crowd.update(inMenu ? 0 : crowdThreat(frame.ball), dt);
+    crowd.update(inMenu ? 0 : crowdThreat(frame), dt);
 
     while (this.cars.length < frame.cars.length) this.cars.push(new CarVoice(ctx, chain.arena, noise, this.cars.length, GROUND[this.arena]));
     // Going from play to a replay or back is not a change of speed.

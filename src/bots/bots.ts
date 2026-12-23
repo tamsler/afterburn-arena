@@ -1,6 +1,7 @@
+import { FIELDS, type Field } from '../sim/arena';
 import { predictBall, type BallSample } from '../sim/ball';
 import { forwardOf } from '../sim/car';
-import { ARENA, BALL, CAR, DT } from '../sim/constants';
+import { BALL, CAR, DT } from '../sim/constants';
 import {
   add, clamp, clone, dist, dot, len, norm, qLook, scale, sub, v3, type Vec3,
 } from '../sim/math';
@@ -55,6 +56,8 @@ export class Bots {
   private goalTime = Infinity;
   private predictedAt = -1;
   private expected = v3();
+  /** The arena of the match, which a caller may change between updates. */
+  private field: Field = FIELDS.standard;
 
   constructor(seats: BotSeat[], seed = 1) {
     this.random = { rng: (seed * 7919) | 0 };
@@ -73,6 +76,7 @@ export class Bots {
   /** Fill in the controls for every bot. Other entries of `inputs` are left alone. */
   update(m: MatchState, inputs: ControlInput[]): void {
     if (!this.bots.length) return;
+    this.field = FIELDS[m.config.size];
     if (m.phase !== 'play' && m.phase !== 'goal') {
       for (const b of this.bots) {
         inputs[b.id] = neutralInput();
@@ -95,7 +99,7 @@ export class Bots {
     const surprise = dist(m.ball.vel, this.expected) > 1;
     this.expected = clone(m.ball.vel);
     if (this.predictedAt >= 0 && age < 12 && !surprise) return;
-    const p = predictBall(m.ball, PREDICT_SECONDS);
+    const p = predictBall(m.ball, this.field, PREDICT_SECONDS);
     this.samples = p.samples;
     this.goal = p.goal;
     this.goalTime = p.goalTime;
@@ -103,7 +107,7 @@ export class Bots {
   }
 
   private celebrate(c: CarState): ControlInput {
-    if (!c.grounded) return landing(c);
+    if (!c.grounded) return landing(c, this.field);
     return { ...neutralInput(), throttle: 0.5, steer: c.id % 2 ? 1 : -1 };
   }
 
@@ -145,7 +149,7 @@ export class Bots {
     this.assignRole(m, b, c);
     b.hit = findIntercept(c, this.samples, skill.jumpHeight, skill.topSpeed);
 
-    const ownGoal = v3(0, 0, -dir * ARENA.halfLength);
+    const ownGoal = v3(0, 0, -dir * this.field.halfLength);
     const kickoff = m.lastTouchTeam === null && len(m.ball.vel) < 0.1 && Math.hypot(ball.x, ball.z) < 0.5;
     if (kickoff && b.role === 'attack') {
       b.intent = 'kickoff';
@@ -158,7 +162,7 @@ export class Bots {
       if (b.role === 'attack' || reach) { this.aimClear(b, c, dir); return; }
       const last = this.samples[this.samples.length - 1].pos;
       b.hit = null;
-      b.target = v3(clamp(last.x, -7, 7), 0, -dir * (ARENA.halfLength - 1));
+      b.target = v3(clamp(last.x, -7, 7), 0, -dir * (this.field.halfLength - 1));
       b.speed = 23;
       return;
     }
@@ -189,7 +193,7 @@ export class Bots {
   }
 
   private goalLine(p: Vec3, dir: number): Vec3 {
-    const goal = v3(clamp(p.x * 0.25, -5, 5), 0, dir * (ARENA.halfLength + 3));
+    const goal = v3(clamp(p.x * 0.25, -5, 5), 0, dir * (this.field.halfLength + 3));
     return norm(flat(sub(goal, p)));
   }
 
@@ -265,17 +269,17 @@ export class Bots {
       const out = this.perform(m, b, c);
       if (out) return out;
     }
-    if (!c.grounded) return landing(c);
+    if (!c.grounded) return landing(c, this.field);
     if (b.intent === 'kickoff') return this.driveKickoff(m, b, c);
     if (b.hit) return this.driveToHit(m, b, c, b.hit);
 
     const d = dist(flat(c.pos), flat(b.target));
     const waiting = b.intent !== 'boost' && b.intent !== 'retreat' && d < 5;
-    if (waiting) return driveTo(c, flat(m.ball.pos), { speed: 4, boost: false });
+    if (waiting) return driveTo(c, flat(m.ball.pos), this.field, { speed: 4, boost: false });
     const speed = b.intent === 'boost' || b.intent === 'retreat' ? b.speed : Math.min(b.speed, 6 + d * 0.8);
     const { boostReserve, hustle, topSpeed } = b.skill;
     const boost = b.intent === 'save' || c.boost > (hustle ? boostReserve : Math.max(boostReserve, 30));
-    return driveTo(c, b.target, { speed: Math.min(speed, topSpeed), boost });
+    return driveTo(c, b.target, this.field, { speed: Math.min(speed, topSpeed), boost });
   }
 
   private driveKickoff(m: MatchState, b: Bot, c: CarState): ControlInput {
@@ -283,7 +287,7 @@ export class Bots {
     if (b.wait > DT) { b.wait -= DT; b.stuck = 0; return neutralInput(); }
     const d = dist(c.pos, m.ball.pos);
     const side = v3(b.aimOffset * 1.5, 0, 0);
-    const out = driveTo(c, add(flat(m.ball.pos), side), { speed: CAR.maxSpeed, boost: true });
+    const out = driveTo(c, add(flat(m.ball.pos), side), this.field, { speed: CAR.maxSpeed, boost: true });
     if (b.skill.dodgeHits && d < 5.2 && Math.abs(bearing(c, m.ball.pos)) < 0.3) this.flipAt(b, c, m.ball.pos, 0.05);
     return out;
   }
@@ -317,7 +321,7 @@ export class Bots {
     const need = travelTime(c, p, skill.topSpeed);
     const speed = hit.reachable && need < hit.t * 0.82 ? Math.max(5, (d / Math.max(hit.t, 0.1)) * 1.05) : skill.topSpeed;
     const urgent = skill.hustle || b.intent === 'save' || hit.t < 2.2 || c.boost > 50;
-    const out = driveTo(c, target, { speed, boost: urgent && c.boost > skill.boostReserve * (b.intent === 'save' ? 0 : 1) });
+    const out = driveTo(c, target, this.field, { speed, boost: urgent && c.boost > skill.boostReserve * (b.intent === 'save' ? 0 : 1) });
 
     const gap = dist(c.pos, m.ball.pos) - BALL.radius - CAR.half.z;
     const toBall = norm(sub(m.ball.pos, c.pos));
@@ -368,7 +372,7 @@ export class Bots {
       if (t < move.hold) out.jump = true;
       else if (t >= move.hold + 0.04 && t < move.hold + 0.12) {
         out.jump = true; out.pitch = move.pitch; out.yaw = move.yaw;
-      } else if (t > move.hold + 0.12 && c.dodge <= 0) return landing(c);
+      } else if (t > move.hold + 0.12 && c.dodge <= 0) return landing(c, this.field);
       return out;
     }
 
@@ -393,7 +397,7 @@ export class Bots {
     const aim = sub(ball, scale(b.shot, 1));
     const need = aerialDemand(c, aim, Math.max(left, 0.2), t < 0.02);
     const missed = left < -0.15 || (t > 0.4 && !need && left > 0.25) || (c.boost <= 0 && left > 0.4);
-    if (missed) { b.move = null; return landing(c); }
+    if (missed) { b.move = null; return landing(c, this.field); }
     const dir = need ? noseFor(c, need) : norm(sub(m.ball.pos, c.pos));
     const face = orient(c, qLook(dir, v3(0, 1, 0)));
     const facing = dot(forwardOf(c), dir);

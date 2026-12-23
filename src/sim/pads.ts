@@ -1,11 +1,5 @@
+import { SIZES, type SizeId } from './sizes';
 import type { PadState } from './types';
-
-/** One quarter of the layout as [x, z]. Mirroring it across both axes keeps it fair. */
-const LARGE: [number, number][] = [[34.5, 15], [20, 42]];
-const SMALL: [number, number][] = [
-  [0, 11], [0, 24], [0, 38], [11, 0], [24, 0],
-  [9, 17], [18, 9], [17, 25], [8, 31], [28, 30], [35.5, 0], [10, 45],
-];
 
 function mirror(points: [number, number][], large: boolean): PadState[] {
   const pads: PadState[] = [];
@@ -17,4 +11,4 @@ function mirror(points: [number, number][], large: boolean): PadState[] {
   return pads;
 }
 
-export const createPads = (): PadState[] => [...mirror(LARGE, true), ...mirror(SMALL, false)];
+export const createPads = (size: SizeId): PadState[] => [...mirror(SIZES[size].largePads, true), ...mirror(SIZES[size].smallPads, false)];

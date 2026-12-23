@@ -3,7 +3,7 @@ import { Bots } from '../src/bots/bots';
 import { ballAhead, FreePlay } from '../src/practice/free';
 import type { AnyEvent, Practice } from '../src/practice/practice';
 import { Training } from '../src/practice/training';
-import { sampleArena, surface } from '../src/sim/arena';
+import { FIELDS, surface } from '../src/sim/arena';
 import { ballInGoal } from '../src/sim/ball';
 import { ARENA, BALL, TICK_RATE } from '../src/sim/constants';
 import { dist, len, qLook, v3 } from '../src/sim/math';
@@ -24,11 +24,11 @@ function go(p: Practice, seconds: number, control: Partial<ControlInput> = {}, s
 }
 const types = (e: AnyEvent[]) => e.map((x) => x.type);
 const has = (type: AnyEvent['type']) => (e: AnyEvent[]) => types(e).includes(type);
-const room = (p: { x: number; y: number; z: number }) => sampleArena(p.x, p.y, p.z, surface()).d;
+const room = (p: { x: number; y: number; z: number }) => FIELDS.standard.sample(p.x, p.y, p.z, surface()).d;
 
 describe('free play', () => {
   it('starts at once with one car, and nothing ever ends it', () => {
-    const f = new FreePlay(true);
+    const f = new FreePlay(true, 'standard');
     expect(f.match.cars).toHaveLength(1);
     expect(f.match.ball.pos).toMatchObject({ x: 0, z: 0 });
     const clock = f.match.clock;
@@ -41,7 +41,7 @@ describe('free play', () => {
   });
 
   it('handles car and ball exactly like a match', () => {
-    const f = new FreePlay(false);
+    const f = new FreePlay(false, 'standard');
     const m = playing();
     const c = f.match.cars[0];
     m.cars[0] = { ...structuredClone(c) };
@@ -60,7 +60,7 @@ describe('free play', () => {
   });
 
   it.each([1, -1])('celebrates a goal at end %i, then returns the ball and leaves the car alone', (end) => {
-    const f = new FreePlay(true);
+    const f = new FreePlay(true, 'standard');
     const c = f.match.cars[0];
     Object.assign(c.pos, { x: 0, z: end * 42 });
     f.match.ball.pos = v3(0, 1, end * 51);
@@ -76,7 +76,7 @@ describe('free play', () => {
   });
 
   it('drops the ball from above when the car is parked at the center', () => {
-    const f = new FreePlay(true);
+    const f = new FreePlay(true, 'standard');
     Object.assign(f.match.cars[0].pos, { x: 0, z: 0 });
     f.match.ball.pos = v3(0, 1, 52);
     go(f, 2, {}, has('ball'));
@@ -84,7 +84,7 @@ describe('free play', () => {
   });
 
   it('resets at any moment, also during a celebration', () => {
-    const f = new FreePlay(false);
+    const f = new FreePlay(false, 'standard');
     go(f, 2, { throttle: 1, boost: true, steer: 1 });
     f.match.ball.pos = v3(0, 1, 53);
     go(f, 0.1, { throttle: 1 });
@@ -98,7 +98,7 @@ describe('free play', () => {
   });
 
   it('brings the ball ahead of a driving car, moving with it', () => {
-    const f = new FreePlay(true);
+    const f = new FreePlay(true, 'standard');
     go(f, 1, { throttle: 1 });
     const c = f.match.cars[0];
     expect(types(f.secondary())).toEqual(['ball']);
@@ -109,7 +109,7 @@ describe('free play', () => {
   });
 
   it('always finds a place for the ball inside the arena and clear of the car', () => {
-    const f = new FreePlay(true);
+    const f = new FreePlay(true, 'standard');
     const c = f.match.cars[0];
     const rng = { rng: 4 };
     const r = (lo: number, hi: number) => lo + nextRandom(rng) * (hi - lo);
@@ -122,17 +122,17 @@ describe('free play', () => {
       const a = r(0, 2 * Math.PI);
       c.rot = qLook(v3(Math.sin(a), r(-1.2, 1.2), Math.cos(a)), v3(0, 1, 0));
       c.grounded = r(0, 1) < 0.5;
-      const p = ballAhead(c);
+      const p = ballAhead(c, FIELDS.standard);
       const where = JSON.stringify([c.pos, p]);
       expect(room(p), where).toBeGreaterThan(BALL.radius - 0.01);
       expect(dist(p, c.pos), where).toBeGreaterThan(1.8);
-      expect(ballInGoal({ ...f.match.ball, pos: p }), where).toBeNull();
+      expect(ballInGoal({ ...f.match.ball, pos: p }, FIELDS.standard), where).toBeNull();
       expect(Math.abs(p.y), where).toBeLessThan(ARENA.height);
     }
   });
 
   it('keeps the tank full or drains it, and can switch', () => {
-    const f = new FreePlay(true);
+    const f = new FreePlay(true, 'standard');
     const pads = go(f, 3, { boost: true });
     expect(f.match.cars[0]).toMatchObject({ boost: 100, boosting: true });
     expect(types(pads)).not.toContain('pad'); // a full tank leaves pads alone

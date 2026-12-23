@@ -7,9 +7,8 @@ export const TICK_RATE = 120;
 export const DT = 1 / TICK_RATE;
 export const GRAVITY = 6.5;
 
+/** What is the same in arenas of every size. Width and length are in `sizes.ts`. */
 export const ARENA = {
-  halfWidth: 40,
-  halfLength: 51,
   height: 20,
   /** How much the 45-degree corners cut off each end of the rectangle. */
   cornerCut: 13,

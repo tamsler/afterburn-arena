@@ -1,5 +1,5 @@
-import { sampleArena, surface } from './arena';
-import { ARENA, BALL, DT, GRAVITY } from './constants';
+import { surface, type Field } from './arena';
+import { BALL, DT, GRAVITY } from './constants';
 import { add, addTo, clone, cross, dot, len, norm, qIdentity, qIntegrate, scale, sub, v3, type Vec3 } from './math';
 import type { BallState, Team } from './types';
 
@@ -12,13 +12,13 @@ export interface BallContact { strength: number; pos: Vec3; normal: Vec3; floor:
 const s = surface();
 
 /** Push the ball out of the arena surface and bounce it. Returns the contact, if any. */
-export function collideBall(ball: BallState): BallContact | null {
+export function collideBall(ball: BallState, field: Field): BallContact | null {
   let contact: BallContact | null = null;
   let floor = false;
   let best = 0;
   // The nearest surface is resolved first; a second pass handles edges between two surfaces.
   for (let pass = 0; pass < 3; pass++) {
-    sampleArena(ball.pos.x, ball.pos.y, ball.pos.z, s);
+    field.sample(ball.pos.x, ball.pos.y, ball.pos.z, s);
     const depth = BALL.radius - s.d;
     if (depth <= 0) break;
     const n = v3(s.nx, s.ny, s.nz);
@@ -53,14 +53,14 @@ export function collideBall(ball: BallState): BallContact | null {
 }
 
 /** Advance the ball by one step, ignoring cars. Bots use this for prediction. */
-export function stepBall(ball: BallState): BallContact | null {
+export function stepBall(ball: BallState, field: Field): BallContact | null {
   ball.vel.y -= GRAVITY * DT;
   const drag = 1 - BALL.airDrag * DT;
   ball.vel = scale(ball.vel, drag);
   limitBall(ball);
   addTo(ball.pos, ball.vel, DT);
   ball.rot = qIntegrate(ball.rot, ball.spin, DT);
-  const contact = collideBall(ball);
+  const contact = collideBall(ball, field);
   if (contact) {
     const roll = 1 - BALL.rollDrag * DT;
     ball.vel = scale(ball.vel, roll);
@@ -78,8 +78,8 @@ export function limitBall(ball: BallState): void {
 }
 
 /** The team whose goal the whole ball has entered, or null. */
-export function ballInGoal(ball: BallState): Team | null {
-  if (Math.abs(ball.pos.z) - BALL.radius <= ARENA.halfLength) return null;
+export function ballInGoal(ball: BallState, field: Field): Team | null {
+  if (Math.abs(ball.pos.z) - BALL.radius <= field.halfLength) return null;
   return ball.pos.z < 0 ? 0 : 1;
 }
 
@@ -94,15 +94,15 @@ export interface BallSample { t: number; pos: Vec3; vel: Vec3 }
 
 /** Where the ball will go if nothing touches it. Stops early if it enters a goal. */
 export function predictBall(
-  ball: BallState, seconds: number, every = 6,
+  ball: BallState, field: Field, seconds: number, every = 6,
 ): { samples: BallSample[]; goal: Team | null; goalTime: number } {
   const b: BallState = { ...ball, pos: clone(ball.pos), vel: clone(ball.vel), spin: clone(ball.spin) };
   const samples: BallSample[] = [{ t: 0, pos: clone(b.pos), vel: clone(b.vel) }];
   const steps = Math.round(seconds / DT);
   for (let i = 1; i <= steps; i++) {
-    stepBall(b);
+    stepBall(b, field);
     if (i % every === 0) samples.push({ t: i * DT, pos: clone(b.pos), vel: clone(b.vel) });
-    const goal = ballInGoal(b);
+    const goal = ballInGoal(b, field);
     if (goal !== null) return { samples, goal, goalTime: i * DT };
   }
   return { samples, goal: null, goalTime: Infinity };

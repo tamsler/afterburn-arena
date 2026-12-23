@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { outlinePoints, sampleArena, surface } from '../src/sim/arena';
+import { FIELDS, surface } from '../src/sim/arena';
 import { ballInGoal, createBall, stepBall } from '../src/sim/ball';
 import { ARENA, BALL, TICK_RATE } from '../src/sim/constants';
 import { dot, len, norm, qAxisAngle, qInvRotate, qLook, qRotate, v3 } from '../src/sim/math';
 import { nextRandom } from '../src/sim/rng';
 import type { BallState } from '../src/sim/types';
 
-const at = (x: number, y: number, z: number) => ({ ...sampleArena(x, y, z, surface()) });
+const at = (x: number, y: number, z: number) => ({ ...FIELDS.standard.sample(x, y, z, surface()) });
 const ballAt = (pos: [number, number, number], vel: [number, number, number]): BallState => ({
   ...createBall(), pos: v3(...pos), vel: v3(...vel),
 });
 const run = (b: BallState, seconds: number, each?: (b: BallState) => boolean | void) => {
-  for (let i = 0; i < seconds * TICK_RATE; i++) { stepBall(b); if (each?.(b)) return; }
+  for (let i = 0; i < seconds * TICK_RATE; i++) { stepBall(b, FIELDS.standard); if (each?.(b)) return; }
 };
 
 describe('math', () => {
@@ -42,8 +42,8 @@ describe('arena surface', () => {
   });
 
   it('is zero on the outline and has unit normals', () => {
-    for (const p of outlinePoints(1)) {
-      if (Math.abs(p.z) > ARENA.halfLength - 0.01 && Math.abs(p.x) < ARENA.goalHalfWidth) continue;
+    for (const p of FIELDS.standard.outlinePoints(1)) {
+      if (Math.abs(p.z) > FIELDS.standard.halfLength - 0.01 && Math.abs(p.x) < ARENA.goalHalfWidth) continue;
       const s = at(p.x + p.nx * 0.001, 10, p.z + p.nz * 0.001);
       expect(s.d).toBeCloseTo(0.001, 4);
       expect(s.nx * p.nx + s.nz * p.nz).toBeGreaterThan(0.999);
@@ -97,7 +97,7 @@ describe('ball', () => {
       run(b, 5, () => {
         expect(at(b.pos.x, b.pos.y, b.pos.z).d).toBeGreaterThan(BALL.radius * 0.5);
         expect(len(b.vel)).toBeLessThanOrEqual(BALL.maxSpeed + 1e-6);
-        return ballInGoal(b) !== null;
+        return ballInGoal(b, FIELDS.standard) !== null;
       });
     }
   });
@@ -114,7 +114,7 @@ describe('ball', () => {
       const b = ballAt([x, BALL.radius, 42], [0, 0, 5]);
       let top = 0;
       let scored = false;
-      run(b, 5, () => { top = Math.max(top, b.pos.y); scored = ballInGoal(b) === 1; return scored; });
+      run(b, 5, () => { top = Math.max(top, b.pos.y); scored = ballInGoal(b, FIELDS.standard) === 1; return scored; });
       expect(scored, `x=${x}`).toBe(true);
       expect(top, `x=${x}`).toBeLessThan(BALL.radius + 0.02);
     }
@@ -130,15 +130,15 @@ describe('ball', () => {
     // Catching the inside of the post deflects the ball sideways, into the goal.
     const inside = ballAt([ARENA.goalHalfWidth - 0.6, 2, 44], [0, 1, 25]);
     let scored = false;
-    run(inside, 2, () => { scored = ballInGoal(inside) === 1; return scored; });
+    run(inside, 2, () => { scored = ballInGoal(inside, FIELDS.standard) === 1; return scored; });
     expect(scored).toBe(true);
   });
 
   it('counts a goal only when the whole ball is over the line', () => {
-    const line = ARENA.halfLength;
-    expect(ballInGoal(ballAt([0, 1, line], [0, 0, 0]))).toBe(null);
-    expect(ballInGoal(ballAt([0, 1, line + BALL.radius - 0.01], [0, 0, 0]))).toBe(null);
-    expect(ballInGoal(ballAt([0, 1, line + BALL.radius + 0.01], [0, 0, 0]))).toBe(1);
-    expect(ballInGoal(ballAt([0, 1, -line - BALL.radius - 0.01], [0, 0, 0]))).toBe(0);
+    const line = FIELDS.standard.halfLength;
+    expect(ballInGoal(ballAt([0, 1, line], [0, 0, 0]), FIELDS.standard)).toBe(null);
+    expect(ballInGoal(ballAt([0, 1, line + BALL.radius - 0.01], [0, 0, 0]), FIELDS.standard)).toBe(null);
+    expect(ballInGoal(ballAt([0, 1, line + BALL.radius + 0.01], [0, 0, 0]), FIELDS.standard)).toBe(1);
+    expect(ballInGoal(ballAt([0, 1, -line - BALL.radius - 0.01], [0, 0, 0]), FIELDS.standard)).toBe(0);
   });
 });

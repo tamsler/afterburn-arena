@@ -1,5 +1,5 @@
 import type { Frame } from '../replay/frame';
-import { ARENA } from '../sim/constants';
+import { FIELDS } from '../sim/arena';
 import { clamp, cross, dot, len, norm, smoothstep, sub, type Vec3 } from '../sim/math';
 import type { SimEvent } from '../sim/types';
 import { onTurf } from '../turf';
@@ -34,10 +34,10 @@ export const enginePitch = (speed: number, throttle: number): number =>
   46 + 92 * Math.min(speed / 23, 1.1) ** 0.85 + 7 * Math.min(1, Math.abs(throttle));
 
 /** How excited the crowd is about the ball's position and movement, from 0 to 1. */
-export function crowdThreat(ball: Frame['ball']): number {
+export function crowdThreat({ ball, size }: Pick<Frame, 'ball' | 'size'>): number {
   if (!ball.active) return 0;
   const end = ball.pos.z >= 0 ? 1 : -1;
-  const goal = { x: 0, y: 2, z: end * ARENA.halfLength };
+  const goal = { x: 0, y: 2, z: end * FIELDS[size].halfLength };
   const to = sub(goal, ball.pos);
   const close = 1 - smoothstep(10, 46, len(to));
   const toward = smoothstep(3, 22, dot(ball.vel, norm(to)));
