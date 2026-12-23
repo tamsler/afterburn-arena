@@ -51,34 +51,34 @@ export function playMatch(teamSize: 1 | 2, seed: number, blue: Difficulty, orang
 }
 
 /** Play matches between two levels, swapping sides each time. Returns how many the first one won. */
-export function series(strong: Difficulty, weak: Difficulty, matches = 10): number {
+export function series(strong: Difficulty, weak: Difficulty, size: SizeId = 'standard', matches = 10): number {
   let wins = 0;
   let aerials = 0;
   const scores: string[] = [];
   for (let seed = 1; seed <= matches; seed++) {
     const flip = seed % 2 === 0;
-    const r = playMatch(1, seed + 100, flip ? weak : strong, flip ? strong : weak);
+    const r = playMatch(1, seed + 100, flip ? weak : strong, flip ? strong : weak, 300, size);
     const [s, w] = flip ? [r.score[1], r.score[0]] : r.score;
     if (s > w) wins++;
     aerials += r.aerials;
     scores.push(`${s}-${w}`);
   }
-  console.log(`${strong} v ${weak}: ${wins}/${matches} wins, ${aerials} aerial touches, ${scores.join(' ')}`);
+  console.log(`${strong} v ${weak}, ${size}: ${wins}/${matches} wins, ${aerials} aerial touches, ${scores.join(' ')}`);
   return wins;
 }
 
 /** Play a set of even matches and total the goals. */
-export function soak(size: 1 | 2, level: Difficulty, seeds: number[]): { goals: [number, number]; stuck: number } {
+export function soak(teamSize: 1 | 2, level: Difficulty, seeds: number[], size: SizeId = 'standard'): { goals: [number, number]; stuck: number } {
   const goals: [number, number] = [0, 0];
   let stuck = 0;
   const lines: string[] = [];
   for (const seed of seeds) {
-    const r = playMatch(size, seed, level, level);
+    const r = playMatch(teamSize, seed, level, level, 300, size);
     goals[0] += r.score[0];
     goals[1] += r.score[1];
     stuck = Math.max(stuck, r.longestStuck);
     lines.push(`${r.score.join('-')} hits ${r.hits} aerials ${r.aerials} demos ${r.demos} stuck ${r.longestStuck.toFixed(1)}`);
   }
-  console.log(`${size}v${size} ${level}\n${lines.join('\n')}`);
+  console.log(`${teamSize}v${teamSize} ${level}, ${size}\n${lines.join('\n')}`);
   return { goals, stuck };
 }

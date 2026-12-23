@@ -47,6 +47,10 @@ interface Bot {
 export interface BotSeat { id: number; difficulty: Difficulty }
 
 const PREDICT_SECONDS = 4;
+/** So close to its own goal, in meters, a bot clears the ball instead of shooting. */
+const CLEAR_FROM = 25;
+/** So close to the other goal a bot keeps attacking, even when a rival reaches the ball first. */
+const PRESS_FROM = 26;
 
 export class Bots {
   private readonly bots: Bot[];
@@ -174,7 +178,7 @@ export class Bots {
       const solo = m.config.teamSize === 1;
       if (wrongSide && (rivalEta < b.hit.t || ball.z * dir < 0)) {
         this.retreat(b, c, ball, ownGoal, dir);
-      } else if (solo && rivalEta + skill.patience < b.hit.t && ball.z * dir < 25) {
+      } else if (solo && rivalEta + skill.patience < b.hit.t && ball.z * dir < this.field.halfLength - PRESS_FROM) {
         b.intent = 'shadow';
         this.cover(b, ownGoal, 0.45);
       } else if (solo && c.boost < 15 && ball.z * dir > 10 && b.hit.t > 2 && this.seekPad(m, b, c, 22)) {
@@ -199,7 +203,7 @@ export class Bots {
 
   private aimShot(b: Bot, c: CarState, dir: number): void {
     const p = b.hit!.pos;
-    if (p.z * dir < -26) { this.aimClear(b, c, dir); return; }
+    if (p.z * dir < CLEAR_FROM - this.field.halfLength) { this.aimClear(b, c, dir); return; }
     b.intent = 'attack';
     b.shot = this.turned(this.goalLine(p, dir), b.aimOffset);
   }

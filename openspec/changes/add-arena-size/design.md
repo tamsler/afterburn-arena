@@ -54,7 +54,7 @@ Large has 66 pads instead of 44, in line with its larger area, placed by hand ar
 
 ### Bots are tuned after the size is approved
 
-Distances in the bot code that describe a place on the field are taken from the field. Distances that describe driving or hitting stay. What still differs, such as how far a defender stays back, is tuned per size, so that Standard keeps its values. The user drives in Large before this step, because another size would undo the tuning.
+Distances in the bot code that describe a place on the field are taken from the field. Distances that describe driving or hitting stay. These are where a bot clears instead of shooting, and up to where it falls back when a rival is faster. No tuning per size was needed: with that and the additional pads, bots in Large score nearly as often as in Standard. Letting defenders stay further back as well was tried and lowered the score. The user drives in Large before this step, because another size would undo the tuning.
 
 ## Risks / Trade-offs
 

@@ -16,12 +16,12 @@
 
 ## 3. First verdict
 
-- [ ] 3.1 Have the user play Large in 1v1, 2v2 and free play, and adjust size and boost pads until they approve them
+- [x] 3.1 Have the user play Large in 1v1, 2v2 and free play, and adjust size and boost pads until they approve them
 
 ## 4. Bots in Large
 
-- [ ] 4.1 Tune the bots for Large without changing Standard, and verify over at least 40 matches at each size that they score at least three quarters as often as in Standard and get stuck no more often, and that the end states in Standard still equal the reference
-- [ ] 4.2 Add tests for Large that each level beats the one below it, and that bot matches finish cleanly with goals for both sides
+- [x] 4.1 Tune the bots for Large without changing Standard, and verify over at least 40 matches at each size that they score at least three quarters as often as in Standard and get stuck no more often, and that the end states in Standard still equal the reference
+- [x] 4.2 Add tests for Large that each level beats the one below it, and that bot matches finish cleanly with goals for both sides
 
 ## 5. Checks
 
