@@ -1,4 +1,4 @@
-# Tests and builds the game, then publishes it to GitHub Pages.
+# Tests and builds the game, publishes it to GitHub Pages, and then tags it if it has a new version.
 # Actions are pinned to commits, because a tag can be moved to different code. Dependabot updates them.
 name: Deploy
 
@@ -53,3 +53,25 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  # Comes last, because the tag of a release can never be moved again.
+  # This job may write to the repository, so it installs no packages.
+  release:
+    if: github.ref == 'refs/heads/main'
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: bash scripts/release.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

@@ -1,4 +1,5 @@
 import { expect } from '@playwright/test';
+import pkg from '../../package.json' with { type: 'json' };
 import { alone, phase, start, test, until } from './helpers';
 
 test('plays from the menu through a goal, replay and result to a rematch', async ({ page }) => {
@@ -203,4 +204,32 @@ test('hides a demolished car without changing the number of lights', async ({ pa
   await alone(page);
   await expect.poll(wrecked).toBe(true);
   expect(await lights()).toBe(before);
+});
+
+test('shows its version in the main menu only', async ({ page }) => {
+  await page.goto('/?debug');
+  const version = page.locator('.version');
+  await expect(version).toHaveText(`v${pkg.version}`);
+  await expect(version).toHaveAttribute('href', `https://github.com/tamsler/afterburn-arena/releases/tag/v${pkg.version}`);
+  for (const [width, height] of [[1280, 720], [1000, 480], [700, 600], [420, 640]]) {
+    await page.setViewportSize({ width, height });
+    await version.scrollIntoViewIfNeeded();
+    const box = (await version.boundingBox())!;
+    expect(box.x >= 0 && box.x + box.width <= width && box.y >= 0 && box.y + box.height <= height).toBe(true);
+    for (const row of await page.locator('[data-row]').all()) {
+      const r = (await row.boundingBox())!;
+      const apart = r.x + r.width <= box.x || box.x + box.width <= r.x || r.y + r.height <= box.y || box.y + box.height <= r.y;
+      expect(apart, `${width}x${height}`).toBe(true);
+    }
+    // A click must reach the link.
+    expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.className, { x: box.x + box.width / 2, y: box.y + box.height / 2 })).toBe('version');
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.locator('#menu button', { hasText: 'Settings' }).click();
+  await expect(version).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(version).toBeVisible();
+  await page.locator('#menu button', { hasText: 'Free play' }).click();
+  await expect(page.locator('#menu')).toBeHidden();
+  await expect(version).toBeHidden();
 });

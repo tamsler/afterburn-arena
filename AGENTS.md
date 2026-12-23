@@ -39,4 +39,6 @@ Features are planned with [OpenSpec](https://github.com/Fission-AI/OpenSpec) bef
 
 - Every push to `main` publishes the game. Do not push there without approval.
 - GitHub does not run the browser tests, because they need a graphics card. Run them yourself first.
+- A change that players can notice needs a new version in `package.json` and an entry for it in `CHANGELOG.md`, written for players. Raise the last number for fixes, the middle one for anything new or changed, and the first one if saved settings or results are lost.
+- GitHub tags a new version and creates its release after the site is live. Do not create tags by hand, because they cannot be moved.
 - GitHub Actions must be pinned to a full commit, with the version in a comment.

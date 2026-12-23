@@ -76,6 +76,7 @@ Every push to `main` runs the tests, builds the game and publishes it to GitHub 
 | `src/looks.ts` | What a player can choose for their car, as plain data. The bodies are drawn in `src/render/car`, the trails in `effects.ts` and the explosions in `blasts.ts`. |
 | `src/audio` | All sound, made in code. Loudness is set in `LEVEL`, `CAR_LEVEL` and `CROWD_LEVEL`. |
 | `src/ui` | Menus and in-match display. |
+| `scripts` | What GitHub runs to release a version. |
 | `openspec` | Specs and change plans. |
 
 `src/sim`, `src/bots` and `src/practice` do not use the browser or Three.js, so they can also run on a server. A test enforces this.
@@ -83,6 +84,10 @@ Every push to `main` runs the tests, builds the game and publishes it to GitHub 
 To hear each sound on its own, run `pnpm dev` and open `/dev/`.
 
 Add `?debug` to the address of a built game to reach the running game as `window.game` in the console.
+
+## Versions
+
+The main menu shows the version. [CHANGELOG.md](CHANGELOG.md) and the [releases](https://github.com/tamsler/afterburn-arena/releases) say what is new in each.
 
 ## Planning changes
 

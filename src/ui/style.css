@@ -117,6 +117,10 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #02030a; }
 .hint.sound { margin-top: 8px; color: var(--ink); }
 .hint.sound .off, .hint.sound .wait { display: none; }
 [data-sound="muted"] .hint .off, [data-sound="blocked"] .hint .wait { display: inline; }
+/* In the corner, or below the menu where the window is too narrow to have a free one. */
+.version { position: fixed; right: 22px; bottom: 16px; font-size: 14px; color: var(--dim); text-decoration: none; text-shadow: 0 1px 4px #000; }
+.version:hover { color: #fff; text-decoration: underline; }
+@media (max-width: 760px) { .version { position: static; display: inline-block; margin: 16px 2px 0; } }
 #menu table { width: 100%; margin: 0 0 22px; border-collapse: collapse; font-size: 17px; background: var(--panel); }
 #menu th, #menu td { padding: 9px 16px; text-align: left; font-weight: 500; border-bottom: 1px solid rgba(140, 170, 230, 0.13); }
 #menu thead th { color: var(--dim); font-size: 15px; }

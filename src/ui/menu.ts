@@ -6,6 +6,7 @@ import { usedByMenus, type Capture, type MenuKey } from '../input/input';
 import type { Bests } from '../bests';
 import { PACKS, type PackId } from '../practice/shots';
 import type { Training } from '../practice/training';
+import { COMMIT, NOTES_URL, VERSION } from '../version';
 import type { Kind } from './hud';
 
 export type Screen = 'main' | 'settings' | 'controls' | 'pause' | 'results' | 'training' | 'pack' | 'car';
@@ -68,6 +69,9 @@ const ROWS = Object.keys(ACTIONS) as Action[];
 const DEVICES = ['keyboard', 'gamepad'] as const;
 const RESET = 'Reset to defaults';
 const NOTE = 'To flip, hold a direction and press jump in the air. Arrow keys also drive, the left mouse button also boosts, and Esc always pauses. On a gamepad, hold powerslide in the air to roll with the stick.';
+
+/** Only for the mouse: a key pressed on it would also choose the row in focus. */
+const VERSION_LINK = `<a class="version" href="${NOTES_URL}" target="_blank" rel="noopener" tabindex="-1" title="What is new${COMMIT && ` (build ${COMMIT})`}">v${VERSION}</a>`;
 
 /** Milliseconds for which a new result screen ignores the confirm key. */
 const RESULT_GUARD = 600;
@@ -256,7 +260,7 @@ export class Menu {
     this.root.dataset.screen = this.screen!;
     this.root.innerHTML = `<div class="panel">${heading}<div class="rows">${this.rows.map((r, i) => (r.action ? '' : this.row(r, i))).join('')}</div>
       <p class="hint"><span class="kb">Arrow keys to choose, Enter to select</span><span class="gp">Left stick to choose, A to select</span></p>
-      <p class="hint sound"><span class="off">Sound is off. Press <span class="kb" data-name="mute" data-of="keyboard"></span><span class="gp" data-name="mute" data-of="gamepad"></span><span class="kb" data-play="keyboard"></span><span class="gp" data-play="gamepad"></span> to turn it on.</span><span class="wait">Press a key or click to turn on sound.</span></p></div>`;
+      <p class="hint sound"><span class="off">Sound is off. Press <span class="kb" data-name="mute" data-of="keyboard"></span><span class="gp" data-name="mute" data-of="gamepad"></span><span class="kb" data-play="keyboard"></span><span class="gp" data-play="gamepad"></span> to turn it on.</span><span class="wait">Press a key or click to turn on sound.</span></p>${this.screen === 'main' ? VERSION_LINK : ''}</div>`;
     this.name();
     if (this.screen === 'controls') this.say(NOTE);
     this.mark();
