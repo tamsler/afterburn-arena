@@ -3,11 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ORIGINAL } from '../src/looks';
 import { MAX_GLOWS, type ArenaView } from '../src/render/arena';
 import { CarView } from '../src/render/car';
-import { contacts, Ground, type Contact } from '../src/render/ground';
+import { EXPLODE, type BlastKit } from '../src/render/blasts';
+import { Effects } from '../src/render/effects';
+import { contacts, fitPatch, Ground, type Contact } from '../src/render/ground';
 import { ParticleBuffer } from '../src/render/particles';
 import { takeFrame, type Frame } from '../src/replay/frame';
 import { qLook, v3 } from '../src/sim/math';
-import type { ControlInput } from '../src/sim/types';
+import { ARENA } from '../src/sim/constants';
+import type { ControlInput, SimEvent } from '../src/sim/types';
 import { playing, put, run } from './helpers';
 
 afterEach(() => { vi.restoreAllMocks(); });
@@ -56,8 +59,8 @@ const after = (plan: Plan) => drive(plan).slice(plan[0][0] * 60);
 const pieces = (g: Ground) => {
   const { data, filled } = g.marks as unknown as { data: { array: Float32Array }; filled: number };
   return Array.from({ length: filled }, (_, i) => {
-    const [ax, az, , , bx, bz, , , , , , tear, made] = data.array.slice(i * 16, i * 16 + 16);
-    return { ax, az, bx, bz, tear, made };
+    const [ax, az, nx, , bx, bz, , , , , , tear, made, , , kind] = data.array.slice(i * 16, i * 16 + 16);
+    return { ax, az, bx, bz, tear, made, kind, half: Math.abs(nx) };
   });
 };
 
@@ -234,5 +237,126 @@ describe('debris', () => {
     const [high, low] = [thrown(frames, 1), thrown(frames, 0.35)];
     expect(low.clods.length).toBeGreaterThan(5);
     expect(low.clods.length).toBeLessThan(high.clods.length * 0.7);
+  });
+});
+
+describe('strikes on the ground', () => {
+  /** What the effects of an event do to the floor: dust, clods and scorched patches. */
+  const effect = (e: (m: ReturnType<typeof playing>) => SimEvent, { rate = 1, y = 0.3 } = {}) => {
+    const m = playing();
+    put(m, 0, v3(3, y, -10), v3(0, 0, 1));
+    m.cars[0].grounded = true;
+    m.cars[0].wheels = [0.3, 0.3, 0.3, 0.3];
+    const looks = m.cars.map(() => ORIGINAL);
+    const cars = m.cars.map((c) => new CarView(c.team, ORIGINAL));
+    const stub = { ...(arena as object), celebrate: vi.fn(), hit: vi.fn() } as unknown as ArenaView;
+    const effects = new Effects(cars, m.cars.map((c) => c.team), looks, stub, 3000, { ...LIMITS, rate });
+    const ground = (effects as unknown as { ground: Ground }).ground;
+    const { dust, clods } = ground as unknown as { dust: ParticleBuffer; clods: ParticleBuffer };
+    const made = { dust: 0, clods: 0 };
+    vi.spyOn(dust, 'emit').mockImplementation(() => { made.dust++; });
+    vi.spyOn(clods, 'emit').mockImplementation(() => { made.clods++; });
+    ground.begin(1, m.ball.pos);
+    for (let i = 0; i < 6; i++) effects.event(e(m), takeFrame(m, 1.1 + i / 100));
+    return { ...made, patches: pieces(ground).filter((p) => p.kind === 2), ground };
+  };
+  const up = v3(0, 1, 0);
+  const land = (strength: number, normal = up): (() => SimEvent) => () => ({ type: 'land', car: 0, strength, pos: v3(3, 0.3, -10), normal });
+  const bounce = (strength: number, pos = v3(0, 0, 0), normal = up): (() => SimEvent) => () => ({ type: 'bounce', strength, pos, normal });
+
+  it('throw up more the harder they are', () => {
+    for (const of of [land, bounce]) {
+      const [soft, firm, hard] = [effect(of(2)), effect(of(9)), effect(of(20))];
+      expect(soft.dust + soft.clods).toBe(0);
+      expect(firm.dust).toBeGreaterThan(3);
+      expect(hard.dust).toBeGreaterThan(firm.dust);
+      expect(hard.clods).toBeGreaterThan(firm.clods);
+      expect(effect(of(20), { rate: 0.35 }).dust).toBeLessThan(hard.dust * 0.6);
+    }
+  });
+
+  it('do nothing on a wall or high up', () => {
+    const wall = [land(15, v3(1, 0, 0)), bounce(25, v3(39, 8, 0), v3(-1, 0, 0)), bounce(25, v3(0, 20, 0), v3(0, -1, 0))];
+    for (const e of wall) expect(effect(e)).toMatchObject({ dust: 0, clods: 0 });
+    const dodge = (y: number) => effect(() => ({ type: 'dodge', car: 0, pos: v3(3, y, -10) }));
+    expect(dodge(0.5).dust).toBeGreaterThan(10);
+    expect(dodge(4)).toMatchObject({ dust: 0, clods: 0 });
+  });
+
+  it('leave a mark where a car lands hard while it rolls', () => {
+    const frames = after([[2, GO], [0.5, GO]]);
+    const laid = (speed: number) => {
+      const ground = new Ground(arena, LIMITS);
+      watch(frames.slice(0, 5), ground);
+      ground.land(0, frames[5].cars[0], speed, frames[5].time);
+      watch(frames.slice(5), ground);
+      return pieces(ground);
+    };
+    expect(laid(1)).toEqual([]);
+    const hard = laid(12);
+    expect(hard.length).toBeGreaterThan(4);
+    expect(Math.max(...hard.map((p) => p.made)) - frames[5].time).toBeLessThan(0.25);
+  });
+
+  it('scorch the floor after a demolition at the ground, and not one in the air', () => {
+    const demo = (y: number) => effect(() => ({ type: 'demo', car: 0, by: 1, pos: v3(3, y, -10), vel: v3() }));
+    const low = demo(0.3);
+    expect(low.patches.length).toBe(6);
+    expect(low.patches[0]).toMatchObject({ ax: 3, bx: 3 });
+    expect(low.clods).toBeGreaterThan(100);
+    expect(demo(6)).toMatchObject({ dust: 0, clods: 0, patches: [] });
+  });
+
+  it('scorch the floor once, however often a replay shows it', () => {
+    const ground = new Ground(arena, LIMITS);
+    ground.begin(5, v3());
+    ground.explode(v3(0, 0.3, 0), 3, 5.01);
+    ground.begin(6, v3());
+    ground.settle();
+    ground.begin(4.9, v3());
+    expect(ground.marks.count).toBe(0);
+    ground.begin(5.02, v3());
+    ground.explode(v3(0, 0.3, 0), 3, 5.02);
+    expect(pieces(ground).length).toBe(1);
+    expect(ground.marks.count).toBe(1);
+  });
+
+  it('scorch the field in front of the goal in every style, and only on flat ground', () => {
+    for (const side of [-1, 1]) for (const x of [-8.2, 0, 8.2]) for (const [style, explode] of Object.entries(EXPLODE)) {
+      const found: number[] = [];
+      const kit = new Proxy({}, { get: (_, k) => (k === 'scorch' ? (p: { x: number; y: number; z: number }, r: number) => {
+        expect(Math.abs(p.z), style).toBeLessThan(ARENA.halfLength - 1);
+        expect(p.y).toBeLessThan(1);
+        found.push(fitPatch(p.x, p.z, r));
+      } : () => {}) }) as BlastKit;
+      explode(kit, v3(x, 0.93, side * (ARENA.halfLength + 1.2)), new THREE.Color());
+      expect(found.length, style).toBe(1);
+      expect(found[0], `${style} at ${x}`).toBeGreaterThan(1.5);
+    }
+  });
+
+  it('fit a patch between the walls', () => {
+    expect(fitPatch(0, 0, 5)).toBe(5);
+    expect(fitPatch(ARENA.halfWidth - 1, 0, 5)).toBe(0);
+    const near = fitPatch(ARENA.halfWidth - ARENA.curve - 2, 0, 5);
+    expect(near).toBeGreaterThan(1);
+    expect(near).toBeLessThan(2.1);
+  });
+
+  it('blow dust where a flame meets the floor, and not when it points along it', () => {
+    const blown = (y: number, dir: ReturnType<typeof v3>) => {
+      const ground = new Ground(arena, LIMITS);
+      const emit = vi.spyOn(ParticleBuffer.prototype, 'emit').mockImplementation(() => {});
+      for (let i = 0; i < 120; i++) ground.blow(v3(0, y, 0), dir);
+      const n = emit.mock.calls.length;
+      vi.restoreAllMocks();
+      return n;
+    };
+    const down = v3(0, -0.8, -0.6);
+    expect(blown(0.4, down)).toBeGreaterThan(40);
+    expect(blown(1.6, down)).toBeLessThan(blown(0.4, down));
+    expect(blown(5, down)).toBe(0);
+    expect(blown(0.3, v3(0, -0.05, -1))).toBe(0);
+    expect(blown(0.3, v3(0, 0.8, -0.6))).toBe(0);
   });
 });

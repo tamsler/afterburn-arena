@@ -2,6 +2,14 @@
 
 Each version has its own section, newest first. The numbers are explained in [AGENTS.md](AGENTS.md).
 
+## 1.1.0
+
+The ground now reacts to what happens on it.
+
+- Tires tear up the turf in powerslides, hard starts, hard braking and hard landings. The marks fade slowly, and replays show them too.
+- Dust, clods and grass fly from slipping tires, landings, jumps, boost flames near the ground and hard bounces of the ball.
+- Demolitions and goal explosions at the ground leave a scorched patch.
+
 ## 1.0.0
 
 The first numbered version. The game now shows its version in the corner of the main menu.

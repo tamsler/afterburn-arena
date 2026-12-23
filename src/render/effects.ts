@@ -14,6 +14,9 @@ import { Particles, Ribbon } from './particles';
 
 const rand = (lo = 0, hi = 1) => lo + Math.random() * (hi - lo);
 const EMBER = new THREE.Color(1.8, 0.75, 0.2);
+/** Ground that faces up more than this is the floor, and not the curve below a wall. */
+const FLOOR = 0.97;
+const onFloor = (pos: Vec3, normal: Vec3) => normal.y > FLOOR && pos.y < 1.5;
 
 /** A ring or sphere that expands and fades. */
 type WaveKind = 'ring' | 'sphere';
@@ -57,6 +60,7 @@ export class Effects {
   private readonly helix: { angle: number; last: THREE.Vector3 | null }[];
   private readonly nextRing: number[];
   private readonly kit: BlastKit = {
+    scorch: (pos, radius) => this.ground.explode(pos, radius, this.now),
     burst: (...a) => this.burst(...a),
     wave: (kind, pos, normal, color, size, life, power) => this.wave(kind, pos, normal, color, size, life, power, this.now),
     flash: (pos, color, life, radius) => this.flash(pos, color, life, radius, this.now),
@@ -215,6 +219,7 @@ export class Effects {
           const k = Math.min(1, e.strength / 35);
           this.burst(e.pos, Math.round(4 + k * 26), 2 + k * 9, { color: this.ballColor.clone().multiplyScalar(1.2), size: 0.05, life: 0.4, drag: 3, gravity: 6, streak: 0.8 }, e.normal, 1);
           this.wave('ring', e.pos, e.normal, this.ballColor, 0.8 + k * 2.4, 0.4, 0.4 + k * 0.9, time);
+          if (onFloor(e.pos, e.normal)) this.ground.strike(e.pos.x, e.pos.z, THREE.MathUtils.smoothstep(e.strength, 6, 28), { dust: 18, clods: 24, speed: 5, from: 0.3 });
         }
         break;
       case 'bump':
@@ -225,10 +230,12 @@ export class Effects {
       case 'jump':
         this.wave('ring', { x: e.pos.x - e.normal.x * 0.24, y: e.pos.y - e.normal.y * 0.24, z: e.pos.z - e.normal.z * 0.24 }, e.normal,
           TEAM_COLOR[frame.cars[e.car].team].clone().lerp(WHITE, 0.4), e.second ? 1.3 : 1, 0.3, e.second ? 1.5 : 0.9, time);
-        this.burst(e.pos, 10, 3.5, { color: new THREE.Color(0.35, 0.4, 0.5), size: 0.09, life: 0.35, drag: 4 }, { x: -e.normal.x, y: -e.normal.y * 0.4, z: -e.normal.z });
+        if (e.normal.y > FLOOR) this.ground.leap(e.pos, e.second ? 0.6 : 0.45);
+        else this.burst(e.pos, 10, 3.5, { color: new THREE.Color(0.35, 0.4, 0.5), size: 0.09, life: 0.35, drag: 4 }, { x: -e.normal.x, y: -e.normal.y * 0.4, z: -e.normal.z });
         break;
       case 'dodge': {
         const c = frame.cars[e.car];
+        this.ground.leap(e.pos, 0.9);
         this.wave('sphere', e.pos, up, TEAM_COLOR[c.team].clone().lerp(WHITE, 0.35), 1.15, 0.32, 1.1, time);
         this.burst(e.pos, 22, 5, { color: TEAM_COLOR[c.team].clone().multiplyScalar(1.3), size: 0.06, life: 0.4, drag: 4, streak: 0.8 });
         break;
@@ -237,7 +244,8 @@ export class Effects {
         const k = Math.min(1, e.strength / 12);
         if (k < 0.12) break;
         this.wave('ring', { x: e.pos.x - e.normal.x * 0.26, y: e.pos.y - e.normal.y * 0.26, z: e.pos.z - e.normal.z * 0.26 }, e.normal, new THREE.Color(0.6, 0.7, 0.9), 0.9 + k * 1.3, 0.35, 0.35 + k * 0.6, time);
-        this.burst(e.pos, Math.round(6 + k * 18), 2 + k * 3, { color: new THREE.Color(0.3, 0.34, 0.42), size: 0.12, life: 0.5, drag: 4 }, e.normal, 1);
+        if (onFloor(e.pos, e.normal)) this.ground.land(e.car, frame.cars[e.car], e.strength, time);
+        else this.burst(e.pos, Math.round(6 + k * 18), 2 + k * 3, { color: new THREE.Color(0.3, 0.34, 0.42), size: 0.12, life: 0.5, drag: 4 }, e.normal, 1);
         break;
       }
       case 'pad': {
@@ -256,6 +264,7 @@ export class Effects {
         this.wave('ring', { x: e.pos.x, y: 0.05, z: e.pos.z }, up, color, 7.5, 0.6, 2, time);
         this.flash(e.pos, EMBER.clone().multiplyScalar(1.6), 0.55, 16, time);
         this.shatter(e.pos, e.vel, color, time);
+        this.ground.explode(e.pos, 2.8, time);
         out.shake = 0.75;
         out.pulse = 0.6;
         break;
@@ -393,6 +402,7 @@ export class Effects {
     const color = TEAM_COLOR[c.team];
     const back = new THREE.Vector3(0, 0, -1).transformDirection(m);
     if (c.boosting) {
+      for (const n of view.nozzles) this.ground.blow(n.clone().applyMatrix4(m), back);
       for (const n of view.nozzles) for (let k = 0; k < 2; k++) {
         const p = n.clone().applyMatrix4(m);
         const s = rand(3, 8);
@@ -413,7 +423,7 @@ export class Effects {
     }
     const speed = Math.hypot(c.vel.x, c.vel.y, c.vel.z);
     // On the glass walls there is no turf to tear, so a slide there only smokes.
-    if (c.sliding && speed > 4 && c.up.y < 0.97) {
+    if (c.sliding && speed > 4 && c.up.y < FLOOR) {
       for (const x of [-0.36, 0.36]) {
         // Smoke comes from the wheels, which do not lean with the body.
         const p = new THREE.Vector3(x, -0.24, -0.42).applyMatrix4(view.group.matrixWorld);

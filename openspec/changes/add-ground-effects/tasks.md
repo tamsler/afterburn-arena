@@ -9,16 +9,16 @@
 
 ## 2. First verdict
 
-- [ ] 2.1 Have the user try powerslides, starts and braking in free play, and adjust color, amount and duration until they approve them
+- [x] 2.1 Have the user try powerslides, starts and braking in free play, and adjust color, amount and duration until they approve them
 
 ## 3. Everything else that touches the ground
 
-- [ ] 3.1 Add landings, jumps, flips, boost flames and the ball, and verify with tests that strength decides the amount and that nothing happens high above the floor
-- [ ] 3.2 Add scorched patches, and verify them after a demolition and after each goal explosion, live and in the replay
+- [x] 3.1 Add landings, jumps, flips, boost flames and the ball, and verify with tests that strength decides the amount and that nothing happens high above the floor
+- [x] 3.2 Add scorched patches, and verify them after a demolition and after each goal explosion, live and in the replay
 
 ## 4. Checks
 
-- [ ] 4.1 Verify with screenshots that the ball stays clear in the thickest dust, at every quality level
+- [x] 4.1 Verify with screenshots that the ball stays clear in the thickest dust, at every quality level
 - [ ] 4.2 Run all unit tests, and all browser tests in Chrome, Firefox and WebKit, and verify that `src/sim`, `src/bots` and `src/practice` are unchanged and that the first slide causes no pause
 - [ ] 4.3 Compare frame time with the published version in a 2v2 match with a full buffer of marks, at every quality level
 - [ ] 4.4 Have a different model review the changes against the specs, and verify each finding is fixed or explained

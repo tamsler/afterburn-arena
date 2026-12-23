@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { CarFrame } from '../replay/frame';
+import { sampleArena, surface } from '../sim/arena';
 import { CAR } from '../sim/constants';
 import { add, cross, qRotate, type Vec3 } from '../sim/math';
 import { MAX_GLOWS, type ArenaView } from './arena';
@@ -21,6 +22,10 @@ const PATCH = 0.15;
 const SOIL = new THREE.Color(0.17, 0.125, 0.09);
 const CLOD = new THREE.Color(0.085, 0.058, 0.04);
 const GRASS = new THREE.Color(0.05, 0.15, 0.06);
+/** Seconds for which a hard landing presses the tires into the turf. */
+const PRESS = 0.16;
+/** From how far away a boost flame still blows dust off the floor. */
+const FLAME = 3.2;
 
 /** Where a wheel touches the floor, and how the tire scrapes over it there. */
 export interface Contact {
@@ -66,6 +71,21 @@ const LIT = /* glsl */ `
     return sum;
   }`;
 
+const probe = surface();
+/** Whether the floor is flat here, and not curving up into a wall. */
+const flat = (x: number, z: number): boolean => { sampleArena(x, 0.01, z, probe); return probe.ny > 0.999 && probe.d < 0.02; };
+
+/** How large a round patch of at most this radius can be here without running into a wall. */
+export function fitPatch(x: number, z: number, radius: number): number {
+  if (!flat(x, z)) return 0;
+  for (let r = radius; r > 0.5; r *= 0.88) {
+    let fits = true;
+    for (let i = 0; i < 16 && fits; i++) fits = flat(x + Math.cos((i * Math.PI) / 8) * r, z + Math.sin((i * Math.PI) / 8) * r);
+    if (fits) return r;
+  }
+  return 0;
+}
+
 interface Edge { x: number; z: number; nx: number; nz: number; u: number; tear: number; smear: number }
 
 /**
@@ -89,6 +109,7 @@ export class Marks {
     g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3));
     g.setIndex([0, 1, 2, 0, 2, 3]);
     // Two edges with place and half width as a vector, then distance along, tear and smear of both, birth and kind.
+    // Kind 1 is a tire mark. Kind 2 is a scorched patch, whose edges are two sides of a square.
     this.data = new THREE.InstancedInterleavedBuffer(new Float32Array(capacity * 16), 16);
     this.data.setUsage(THREE.DynamicDrawUsage);
     ['aFrom', 'aTo', 'aAlong', 'aMade'].forEach((name, i) => g.setAttribute(name, new THREE.InterleavedBufferAttribute(this.data, 4, i * 4)));
@@ -100,7 +121,7 @@ export class Marks {
       vertexShader: /* glsl */ `
         uniform float uNow; uniform float uNext;
         attribute vec4 aFrom; attribute vec4 aTo; attribute vec4 aAlong; attribute vec4 aMade;
-        varying vec3 vPos; varying vec2 vAt; varying float vTear; varying float vSmear; varying vec3 vView;
+        varying vec3 vPos; varying vec2 vAt; varying float vTear; varying float vSmear; varying vec3 vView; varying float vKind; varying float vAge;
         void main() {
           float age = uNow - aMade.x;
           // The oldest pieces fade as well, before they are replaced.
@@ -113,11 +134,12 @@ export class Marks {
           vTear = mix(aAlong.z, aAlong.w, position.y) * left;
           vSmear = mix(aMade.y, aMade.z, position.y);
           vView = cameraPosition - vPos;
+          vKind = aMade.w; vAge = age;
           gl_Position = projectionMatrix * viewMatrix * vec4(vPos, 1.0);
         }`,
       fragmentShader: `${GLSL}${LIT}
         uniform vec4 uShade[5];
-        varying vec3 vPos; varying vec2 vAt; varying float vTear; varying float vSmear; varying vec3 vView;
+        varying vec3 vPos; varying vec2 vAt; varying float vTear; varying float vSmear; varying vec3 vView; varying float vKind; varying float vAge;
         void main() {
           // Details smaller than a pixel would flicker, so they give way to their average with distance.
           float close = 1.0 - smoothstep(7.0, 26.0, length(vView));
@@ -130,6 +152,18 @@ export class Marks {
           float a = edge * vTear * (0.6 + 0.4 * patchy) * (0.6 + 0.4 * tread);
           a *= smoothstep(0.1, 0.45, n + vTear * 0.5);
           vec3 soil = vec3(0.085, 0.054, 0.034) * (0.45 + 1.1 * n) * (0.7 + 0.45 * tread);
+          vec3 embers = vec3(0.0);
+          if (vKind > 1.5) {
+            // Burnt black in the middle, with torn soil around it that was thrown out in rays.
+            float r = length(vAt);
+            float ray = noise(vAt / max(r, 0.001) * 4.5 + vSmear * 40.0);
+            float reach = 0.5 + 0.5 * ray;
+            float blot = noise(vPos.xz * 1.7) * 0.6 + patchy * 0.4;
+            a = (1.0 - smoothstep(reach * 0.45, reach, r + (n - 0.5) * 0.22 + (blot - 0.5) * 0.25)) * vTear * (0.75 + 0.25 * n);
+            float burnt = 1.0 - smoothstep(0.18, 0.52, r / reach + (blot - 0.5) * 0.5);
+            soil = mix(vec3(0.085, 0.054, 0.034) * (0.45 + 1.1 * n), vec3(0.007, 0.006, 0.006) * (0.4 + 1.2 * n), burnt);
+            embers = vec3(1.6, 0.34, 0.05) * exp(-vAge * 0.9) * burnt * smoothstep(0.5, 0.75, noise(vPos.xz * 31.0)) * smoothstep(0.35, 0.7, noise(vPos.xz * 5.0));
+          }
           for (int i = 0; i < 5; i++) {
             float h = max(uShade[i].y, 0.0);
             float rad = uShade[i].w * (1.0 + h * 0.09);
@@ -137,7 +171,7 @@ export class Marks {
           }
           soil += glowAt(vPos) * vec3(0.75, 0.6, 0.48) * (0.3 + 0.7 * n);
           a = min(a, 0.86);
-          gl_FragColor = vec4(soil * a, a);
+          gl_FragColor = vec4((soil + embers) * a, a);
         }`,
     }));
     this.mesh.frustumCulled = false;
@@ -184,10 +218,18 @@ export class Marks {
     return { x: c.pos.x, z: c.pos.z, nx: (-dz / moved) * half, nz: (dx / moved) * half, u: last.u + moved, tear, smear: Math.min(1, sideways * 1.6) };
   }
 
-  private piece(a: Edge, b: Edge): void {
+  /** Burn a round patch into the floor. A replay shows the one that is there already. */
+  scorch(x: number, z: number, radius: number, power: number, time: number): void {
+    if (time <= this.until) return;
+    const r = fitPatch(x, z, radius);
+    if (!r) return;
+    const side = (dz: number): Edge => ({ x, z: z + dz * r, nx: r, nz: 0, u: dz, tear: power, smear: (time * 0.37) % 1 });
+    this.piece(side(-1), side(1), 2, time);
+  }
+
+  private piece(a: Edge, b: Edge, kind = 1, made = this.uniforms.uNow.value): void {
     const i = this.next;
-    const made = this.uniforms.uNow.value;
-    this.data.array.set([a.x, a.z, a.nx, a.nz, b.x, b.z, b.nx, b.nz, a.u, b.u, a.tear, b.tear, made, a.smear, b.smear, 1], i * 16);
+    this.data.array.set([a.x, a.z, a.nx, a.nz, b.x, b.z, b.nx, b.nz, a.u, b.u, a.tear, b.tear, made, a.smear, b.smear, kind], i * 16);
     this.data.addUpdateRange(i * 16, 16);
     this.data.needsUpdate = true;
     this.next = (i + 1) % this.capacity;
@@ -312,6 +354,9 @@ export class Ground {
   private readonly dust: ParticleBuffer;
   private readonly clods: ParticleBuffer;
   private readonly ball = { value: new THREE.Vector3(0, -99, 0) };
+  /** For each car, how hard and when it last landed. */
+  private readonly landed: { force: number; at: number }[] = [];
+  private now = 0;
 
   constructor(arena: ArenaView, private readonly limits: GroundLimits) {
     this.marks = new Marks(limits.marks, arena);
@@ -325,6 +370,7 @@ export class Ground {
   /** Call once for each frame, before the wheels. */
   begin(time: number, ball: Vec3): void {
     this.ball.value.set(ball.x, ball.y, ball.z);
+    this.now = time;
     this.marks.begin(time);
     this.dust.update(time);
     this.clods.update(time);
@@ -333,7 +379,10 @@ export class Ground {
   /** What the wheels of a car do to the floor. `ticks` is how many sixtieths of a second have passed. */
   drive(car: number, c: CarFrame, frontSpeed: number, rearSpeed: number, ticks: number): void {
     const forward = qRotate(c.rot, { x: 0, y: 0, z: 1 });
+    const { force, at: since } = this.landed[car] ?? { force: 0, at: -9 };
+    const press = force * Math.max(0, 1 - Math.abs(this.now - since) / PRESS);
     contacts(c, frontSpeed, rearSpeed).forEach((at, i) => {
+      if (at) at.tear = Math.min(1, at.tear + press);
       this.marks.roll(car * 4 + i, at, forward);
       if (at && at.tear > 0) for (let t = 0; t < ticks; t++) this.throw(at, c.vel);
     });
@@ -343,20 +392,80 @@ export class Ground {
     const { rate } = this.limits;
     if (Math.random() < 0.75 * tear * rate) {
       const k = rand(0.1, 0.35);
-      this.dust.emit(pos.x + rand(-0.08, 0.08), 0.06, pos.z + rand(-0.08, 0.08), slip.x * k + vel.x * 0.12 + rand(-0.4, 0.4), rand(0.25, 0.9) * (0.5 + tear), slip.z * k + vel.z * 0.12 + rand(-0.4, 0.4),
-        { color: tint.copy(SOIL).multiplyScalar(rand(0.8, 1.15)), life: rand(0.9, 2.1), size: rand(0.16, 0.3), drag: 2.2, gravity: rand(0.18, 0.4) * (0.4 + 0.6 * tear), streak: rand(1.8, 3.4) });
+      this.puff(pos.x, pos.z, slip.x * k + vel.x * 0.12, rand(0.25, 0.9) * (0.5 + tear), slip.z * k + vel.z * 0.12, 0.4 + 0.6 * tear);
     }
     if (Math.random() < 0.6 * tear * rate) {
       const k = rand(0.15, 0.6);
-      const grass = Math.random() < 0.3;
-      this.clods.emit(pos.x + rand(-0.06, 0.06), 0.03, pos.z + rand(-0.06, 0.06), slip.x * k + rand(-0.9, 0.9), rand(0.8, 3.6) * (0.45 + 0.55 * tear), slip.z * k + rand(-0.9, 0.9),
-        { color: tint.copy(grass ? GRASS : CLOD).multiplyScalar(rand(0.6, 1.25)), life: rand(2, 4.5), size: grass ? rand(0.018, 0.032) : rand(0.007, 0.023), drag: rand(-16, 16), gravity: 9.8, streak: grass ? 1 : 0 });
+      this.clod(pos.x, pos.z, slip.x * k, rand(0.8, 3.6) * (0.45 + 0.55 * tear), slip.z * k);
     }
+  }
+
+  private puff(x: number, z: number, vx: number, vy: number, vz: number, thick: number, size = 1): void {
+    this.dust.emit(x + rand(-0.08, 0.08), 0.06, z + rand(-0.08, 0.08), vx + rand(-0.4, 0.4), vy, vz + rand(-0.4, 0.4),
+      { color: tint.copy(SOIL).multiplyScalar(rand(0.8, 1.15)), life: rand(0.9, 2.1), size: rand(0.16, 0.3) * size, drag: 2.2, gravity: rand(0.18, 0.4) * thick, streak: rand(1.8, 3.4) });
+  }
+
+  private clod(x: number, z: number, vx: number, vy: number, vz: number, size = 1): void {
+    const grass = Math.random() < 0.3;
+    this.clods.emit(x + rand(-0.06, 0.06), 0.03, z + rand(-0.06, 0.06), vx + rand(-0.9, 0.9), vy, vz + rand(-0.9, 0.9),
+      { color: tint.copy(grass ? GRASS : CLOD).multiplyScalar(rand(0.6, 1.25)), life: rand(2, 4.5), size: (grass ? rand(0.018, 0.032) : rand(0.007, 0.023)) * size, drag: rand(-16, 16), gravity: 9.8, streak: grass ? 1 : 0 });
+  }
+
+  /** Something strikes the floor here, with a power from 0 to 1. Dust rolls outward, and clods fly up. */
+  strike(x: number, z: number, power: number, { dust = 12, clods = 12, speed = 4, size = 1, from = 0.1 } = {}): void {
+    const share = (n: number) => { const want = n * power * this.limits.rate; return Math.floor(want) + (Math.random() < want % 1 ? 1 : 0); };
+    for (let i = share(dust); i > 0; i--) {
+      const a = rand(0, Math.PI * 2);
+      const [dx, dz, v] = [Math.cos(a), Math.sin(a), speed * (0.4 + 0.6 * power) * rand(0.4, 1)];
+      this.puff(x + dx * from, z + dz * from, dx * v, rand(0.1, 0.7) * size, dz * v, 0.4 + 0.6 * power, size);
+    }
+    for (let i = share(clods); i > 0; i--) {
+      const a = rand(0, Math.PI * 2);
+      const [dx, dz, v] = [Math.cos(a), Math.sin(a), speed * 0.7 * rand(0.1, 1)];
+      this.clod(x + dx * from, z + dz * from, dx * v, rand(0.8, 3.4) * (0.4 + 0.6 * power) * Math.sqrt(size), dz * v, Math.sqrt(size));
+    }
+  }
+
+  /** A car comes down on its wheels, this fast in meters per second. */
+  land(car: number, c: CarFrame, speed: number, time: number): void {
+    const power = THREE.MathUtils.smoothstep(speed, 2.5, 13);
+    if (power <= 0) return;
+    this.landed[car] = { force: power * 0.9, at: time };
+    for (const at of contacts(c, 0, 0)) if (at) this.strike(at.pos.x, at.pos.z, power, { dust: 9, clods: 11, speed: 3.6 });
+  }
+
+  /** A car pushes itself off from this height. */
+  leap(pos: Vec3, power: number): void {
+    const near = power * (1 - THREE.MathUtils.smoothstep(pos.y, 0.4, 2));
+    if (near > 0 && flat(pos.x, pos.z)) this.strike(pos.x, pos.z, near, { dust: 10, clods: 4, speed: 3.2, from: 0.45 });
+  }
+
+  /** A flame blows from here in this direction. Call once for each sixtieth of a second. */
+  blow(from: Vec3, dir: Vec3): void {
+    if (dir.y > -0.15) return;
+    const far = (from.y - 0.03) / -dir.y;
+    if (far > FLAME) return;
+    const [x, z, power] = [from.x + dir.x * far, from.z + dir.z * far, 1 - Math.max(0, far) / FLAME];
+    if (Math.random() >= 1.1 * power * this.limits.rate || !flat(x, z)) return;
+    // The jet is turned aside by the floor, and spreads mostly the way it came.
+    const a = rand(0, Math.PI * 2);
+    const v = rand(1, 3.6) * (0.4 + power);
+    this.puff(x, z, (Math.cos(a) * 0.8 + dir.x) * v, rand(0.1, 0.6), (Math.sin(a) * 0.8 + dir.z) * v, 0.6 + 0.5 * power, 1.25);
+    if (Math.random() < 0.3 * power) this.clod(x, z, (Math.cos(a) * 0.6 + dir.x) * v, rand(0.6, 2), (Math.sin(a) * 0.6 + dir.z) * v);
+  }
+
+  /** Something explodes this far across. Above the floor by more than that, the floor does not notice. */
+  explode(pos: Vec3, radius: number, time: number): void {
+    const power = 1 - THREE.MathUtils.smoothstep(pos.y, radius * 0.35, radius);
+    if (power <= 0.05) return;
+    this.marks.scorch(pos.x, pos.z, radius, 0.35 + 0.65 * power, time);
+    this.strike(pos.x, pos.z, power, { dust: 34, clods: 70, speed: 3 + radius, size: 1 + radius * 0.2, from: radius * 0.2 });
   }
 
   /** Drop what is in the air. Marks stay, because they belong to the floor. */
   settle(): void {
     this.marks.cut();
+    this.landed.length = 0;
     this.dust.clear();
     this.clods.clear();
   }
