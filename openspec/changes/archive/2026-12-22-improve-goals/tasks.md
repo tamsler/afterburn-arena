@@ -30,7 +30,7 @@
 - [x] 5.4 Run all unit tests, and all browser tests in Chrome, Firefox and WebKit
 - [x] 5.5 Have a different model review the changes against the specs, and verify each finding is fixed or explained
 - [x] 5.6 Update the README, AGENTS.md, the changelog and the version to 1.4.0
-- [ ] 5.7 Have the user play in all four arenas
+- [x] 5.7 Have the user play in all four arenas
 
 ## Workflow follow-up
 
