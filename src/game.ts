@@ -83,7 +83,7 @@ export class Game {
       capture: (c) => this.input.capture(c),
     });
     this.input = new Input(this.bindings, {
-      camera: () => { if (this.mode !== 'menu') this.chase.ballCam = !this.chase.ballCam; },
+      camera: () => { if (this.mode !== 'menu' && !this.paused && !this.menu.screen) this.chase.ballCam = !this.chase.ballCam; },
       pause: () => this.pause(),
       mute: () => this.toggleMute(),
       practice: (which) => this.practiceControl(which),
@@ -91,7 +91,7 @@ export class Game {
       menu: (key: MenuKey, repeat) => this.menu.key(key, repeat),
       device: (d) => { this.hud.setDevice(d); this.menu.setDevice(d); },
       blur: () => this.pause(),
-      skip: () => { if (this.playback) this.finishReplay(); },
+      skip: () => { if (this.playback && !this.paused) this.finishReplay(); },
     });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     this.menu.setDevice('keyboard');
@@ -99,10 +99,14 @@ export class Game {
   }
 
   /** Bots play each other behind the menu. */
+  private startBackdrop(): void {
+    this.setup(createMatch({ teamSize: 2, seed: Math.floor(Math.random() * 1e9), duration: 3600 }), true);
+  }
+
   private toMenu(): void {
     this.mode = 'menu';
     this.practice = null;
-    this.setup(createMatch({ teamSize: 2, seed: Math.floor(Math.random() * 1e9), duration: 3600 }), true);
+    this.startBackdrop();
     this.hud.show(false);
     this.menu.open('main');
   }
@@ -207,6 +211,7 @@ export class Game {
     // A result on screen is a menu already.
     if (this.mode === 'menu' || this.paused || this.menu.screen) return;
     this.paused = true;
+    this.fovAtPause = this.settings.fov;
     this.menu.open('pause');
   }
 
@@ -304,6 +309,7 @@ export class Game {
     });
     for (const e of events) this.react(e, rate);
     if (this.playback) { this.showReplay(0); return; }
+    if (this.mode === 'menu' && this.match.phase === 'over') { this.startBackdrop(); return; }
 
     const { frame, pose } = this.view(blend, dt);
     this.sound.update(this.scene(frame, pose, rate, elapsed));
@@ -320,10 +326,13 @@ export class Game {
 
   private lastFrame: Frame | null = null;
   private lastPose: CameraPose | null = null;
+  private fovAtPause = 0;
 
   private view(blend: number, dt: number): { frame: Frame; pose: CameraPose } {
     if (this.paused && this.lastFrame && this.lastPose) {
-      return { frame: this.lastFrame, pose: { ...this.lastPose, fov: this.settings.fov } };
+      // Show a new field of view at once, on top of what speed adds to it. A replay has its own.
+      const wider = this.playback ? 0 : this.settings.fov - this.fovAtPause;
+      return { frame: this.lastFrame, pose: { ...this.lastPose, fov: this.lastPose.fov + wider } };
     }
     const frame = blendFrames(this.prev, this.next, blend);
     const pose = this.mode === 'menu'

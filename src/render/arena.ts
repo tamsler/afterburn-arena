@@ -35,6 +35,8 @@ export class ArenaView {
   };
   private hitIndex = 0;
   private crowd: THREE.InstancedMesh | null = null;
+  /** Kept when the size of the crowd changes. */
+  private readonly crowdMaterial = this.buildCrowdMaterial();
   private readonly pads = createPads();
   private readonly padPlates: THREE.InstancedMesh[] = [];
   private readonly orbs: THREE.InstancedMesh;
@@ -394,15 +396,8 @@ export class ArenaView {
     }));
   }
 
-  /** Fill the seats. Each spectator is an instance that bobs in the vertex shader. */
-  setCrowd(count: number): void {
-    if (this.crowd) { this.group.remove(this.crowd); this.crowd.geometry.dispose(); this.crowd = null; }
-    if (count <= 0) return;
-    const outline = outlinePoints(1);
-    const body = new THREE.CylinderGeometry(0.2, 0.3, 0.85, 5).translate(0, 0.42, 0).toNonIndexed();
-    const head = new THREE.IcosahedronGeometry(0.19, 0).translate(0, 1.02, 0);
-    const g = join(body, head);
-    const mesh = new THREE.InstancedMesh(g, this.material({
+  private buildCrowdMaterial(): THREE.ShaderMaterial {
+    const material = this.material({
       vertex: /* glsl */ `
         uniform float uTime; uniform float uExcite;
         varying vec3 vPos; varying vec3 vTint; varying float vShade; varying float vPhase;
@@ -419,8 +414,8 @@ export class ArenaView {
           gl_Position = projectionMatrix * viewMatrix * w;
         }`,
       fragment: '',
-    }), count);
-    (mesh.material as THREE.ShaderMaterial).fragmentShader = `${GLSL}
+    });
+    material.fragmentShader = `${GLSL}
       uniform float uExcite; uniform vec3 uFlash;
       varying vec3 vPos; varying vec3 vTint; varying float vShade; varying float vPhase;
       void main() {
@@ -434,6 +429,23 @@ export class ArenaView {
         c += vec3(1.0, 0.97, 0.9) * flash * 3.0 * smoothstep(0.9, 1.0, vShade);
         gl_FragColor = vec4(c + uFlash * 0.12 * vShade, 1.0);
       }`;
+    return material;
+  }
+
+  /** Fill the seats. Each spectator is an instance that bobs in the vertex shader. */
+  setCrowd(count: number): void {
+    if (this.crowd) {
+      this.group.remove(this.crowd);
+      this.crowd.geometry.dispose();
+      this.crowd.dispose();
+      this.crowd = null;
+    }
+    if (count <= 0) return;
+    const outline = outlinePoints(1);
+    const body = new THREE.CylinderGeometry(0.2, 0.3, 0.85, 5).translate(0, 0.42, 0).toNonIndexed();
+    const head = new THREE.IcosahedronGeometry(0.19, 0).translate(0, 1.02, 0);
+    const g = join(body, head);
+    const mesh = new THREE.InstancedMesh(g, this.crowdMaterial, count);
     const m = new THREE.Matrix4();
     const q = new THREE.Quaternion();
     const up = new THREE.Vector3(0, 1, 0);

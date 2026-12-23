@@ -24,6 +24,8 @@ export interface Fresh {
 
 export class GamepadReader {
   private before: Fresh = { buttons: [], firm: [], stick: [] };
+  /** Where the stick is while nobody uses it. A worn one does not return to the middle. */
+  private idle: number[] | null = null;
 
   constructor(private readonly bindings = new Bindings()) {}
 
@@ -46,8 +48,16 @@ export class GamepadReader {
     };
   }
 
-  active(pad: PadLike): boolean {
-    return pad.buttons.some((b) => b.pressed || b.value > 0.3) || pad.axes.slice(0, 2).some((a) => deadzone(a) !== 0);
+  /** Take the stick to be at rest wherever it is at the next look. */
+  rest(): void { this.idle = null; }
+
+  /** The stick was moved away from where it rests. Call once per frame. */
+  moved(pad: PadLike): boolean {
+    const now = [pad.axes[0] ?? 0, pad.axes[1] ?? 0];
+    const { idle } = this;
+    // It may have been held when it was taken to be at rest, so follow it back toward the middle.
+    this.idle = now.map((a, i) => (idle && Math.abs(idle[i]) < Math.abs(a) ? idle[i] : a));
+    return now.some((a, i) => deadzone(a) !== 0 && Math.abs(a - this.idle![i]) > DEADZONE);
   }
 
   held(pad: PadLike, action: PadAction): boolean { return pad.buttons[this.bindings.button(action)]?.pressed ?? false; }

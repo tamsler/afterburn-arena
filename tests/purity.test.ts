@@ -6,7 +6,7 @@ import { expect, it } from 'vitest';
 it.each(['src/sim', 'src/bots', 'src/practice'])('%s has no rendering, browser, clock or unseeded randomness', (dir) => {
   for (const file of readdirSync(dir)) {
     const code = readFileSync(join(dir, file), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
-    for (const [, from] of code.matchAll(/from '([^']+)'/g)) {
+    for (const [, from] of code.matchAll(/(?:from|import)\s*\(?\s*['"`]([^'"`]+)['"`]/g)) {
       expect(from, `${file} imports ${from}`).toMatch(dir === 'src/sim' ? /^\.\// : /^\.\/|^\.\.\/sim\//);
     }
     expect(code, file).not.toMatch(/Math\.random|Date\b|performance\.|\bwindow\b|\bdocument\b|navigator|requestAnimationFrame/);

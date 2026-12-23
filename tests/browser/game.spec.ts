@@ -1,4 +1,4 @@
-import { expect } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import pkg from '../../package.json' with { type: 'json' };
 import { alone, phase, start, test, until } from './helpers';
 
@@ -232,4 +232,120 @@ test('shows its version in the main menu only', async ({ page }) => {
   await page.locator('#menu button', { hasText: 'Free play' }).click();
   await expect(page.locator('#menu')).toBeHidden();
   await expect(version).toBeHidden();
+});
+
+/** Score at once, and wait for the replay. */
+const toReplay = async (page: Page) => {
+  await page.evaluate(() => {
+    const m = window.game.match;
+    Object.assign(m.ball.pos, { x: 0, y: 1, z: 48 });
+    m.ball.vel = { x: 0, y: 0, z: 20 };
+    m.lastTouch = [0, null];
+  });
+  await page.waitForFunction(() => window.game.playback !== null);
+};
+
+test('keeps driving with keys held through a replay or a pause', async ({ page }) => {
+  await start(page);
+  await alone(page);
+  await until(page, 'play');
+  await page.keyboard.down('KeyW');
+  const throttle = () => page.evaluate(() => window.game.match.cars[0].throttle);
+  await expect.poll(throttle).toBe(1);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#menu h2')).toHaveText('Paused');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#menu')).toBeHidden();
+  await page.waitForTimeout(150);
+  expect(await throttle()).toBe(1);
+
+  await toReplay(page);
+  await page.keyboard.press('Space');
+  await until(page, 'countdown');
+  await alone(page);
+  await until(page, 'play');
+  await expect.poll(throttle).toBe(1);
+});
+
+test('leaves the replay and the camera alone behind the pause menu', async ({ page }) => {
+  await start(page);
+  await alone(page);
+  await until(page, 'play');
+  await page.evaluate(() => { window.game.bindings.setKey('jump', 'KeyT'); });
+  await toReplay(page);
+  await page.keyboard.press('Escape');
+  const inside = () => page.evaluate(() => {
+    const g = window.game as unknown as { chase: { ballCam: boolean }; playback: unknown; lastPose: { fov: number }; world: { camera: { fov: number } } };
+    return { ballCam: g.chase.ballCam, playing: g.playback !== null, fov: g.world.camera.fov };
+  });
+  const before = await inside();
+  await page.keyboard.press('KeyL');
+  await page.keyboard.press('KeyT');
+  await page.waitForTimeout(100);
+  expect(await inside()).toEqual(before);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('KeyT');
+  await until(page, 'countdown');
+});
+
+test('keeps the view when paused at full speed, and shows a new field of view on top of it', async ({ page }) => {
+  await start(page);
+  await alone(page);
+  await until(page, 'play');
+  await page.evaluate(() => { window.game.match.config.unlimitedBoost = true; });
+  await page.keyboard.down('KeyW');
+  await page.keyboard.down('KeyJ');
+  await page.waitForFunction(() => window.game.match.cars[0].supersonic);
+  await page.waitForTimeout(400);
+  await page.keyboard.press('Escape');
+  const fov = () => page.evaluate(() => {
+    const g = window.game as unknown as { lastPose: { fov: number }; view(b: number, dt: number): { pose: { fov: number } } };
+    return { play: g.lastPose.fov, paused: g.view(1, 0).pose.fov, set: window.game.settings.fov };
+  });
+  const a = await fov();
+  expect(a.play).toBeGreaterThan(a.set + 2);
+  expect(a.paused).toBeCloseTo(a.play);
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await page.locator('[data-key=fov] [data-step="-1"]').click();
+  const b = await fov();
+  expect(b.set).toBeLessThan(a.set);
+  expect(b.paused).toBeCloseTo(a.play + b.set - a.set);
+});
+
+test('starts another match behind the menu when one ends, without leaving the screen', async ({ page }) => {
+  await page.goto('/?debug');
+  await page.waitForFunction(() => window.game?.mode === 'menu');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await until(page, 'play');
+  const seed = await page.evaluate(() => { const m = window.game.match; m.score = [1, 0]; m.phase = 'over'; m.winner = 0; return m.config.seed; });
+  await page.waitForFunction((s) => window.game.match.config.seed !== s && window.game.match.phase === 'countdown', seed);
+  await expect(page.locator('#menu h2')).toHaveText('Settings');
+});
+
+test('follows a change of the display, and frees what a change of quality replaces', async ({ page }) => {
+  await start(page);
+  const size = () => page.evaluate(() => {
+    const c = document.querySelector('canvas')!;
+    return c.width / innerWidth;
+  });
+  await page.evaluate(() => { window.game.world.setQuality('high'); });
+  const before = await size();
+  await page.evaluate(() => {
+    Object.defineProperty(window, 'devicePixelRatio', { value: devicePixelRatio / 2, configurable: true });
+    window.dispatchEvent(new Event('resize'));
+  });
+  expect(await size()).toBeCloseTo(before / 2, 1);
+
+  const memory = () => page.evaluate(async () => {
+    const { world } = window.game;
+    for (const q of ['low', 'high'] as const) {
+      world.setQuality(q);
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    const { renderer } = world as unknown as { renderer: { info: { memory: object; programs: unknown[] } } };
+    return { ...renderer.info.memory, programs: renderer.info.programs.length };
+  });
+  const first = await memory();
+  await memory();
+  expect(await memory()).toEqual(first);
 });

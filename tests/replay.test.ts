@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { FixedLoop } from '../src/loop';
 import { ChaseCamera, keepInside, OrbitCamera, ReplayCamera } from '../src/render/camera';
 import { takeFrame } from '../src/replay/frame';
-import { BEFORE_GOAL, Playback, Recorder, replaySpeed } from '../src/replay/replay';
+import { AFTER_GOAL, BEFORE_GOAL, Playback, Recorder, replaySpeed } from '../src/replay/replay';
 import { sampleArena, surface } from '../src/sim/arena';
 import { DT, TICK_RATE } from '../src/sim/constants';
 import { dist, dot, len, norm, sub, v3 } from '../src/sim/math';
@@ -82,6 +82,15 @@ describe('replay', () => {
     expect(clip.frames[0].time).toBeGreaterThanOrEqual(goTime);
     expect(clip.events.every((e) => e.time >= goTime)).toBe(true);
     expect(clip.goalTime - clip.frames[0].time).toBeLessThan(2);
+  });
+
+  it('keeps no more than it needs through a long match', () => {
+    const rec = new Recorder();
+    const frame = takeFrame(playing(), 0);
+    for (let i = 0; i < 60 * 60; i++) rec.record(i / 60, [{ type: 'go' } as const].slice(i ? 1 : 0), () => ({ ...frame, time: i / 60 }));
+    const { frames } = rec as unknown as { frames: unknown[] };
+    expect(frames.length).toBeGreaterThan(60 * BEFORE_GOAL);
+    expect(frames.length).toBeLessThan(60 * (BEFORE_GOAL + AFTER_GOAL + 2));
   });
 
   it('slows down for the goal', () => {

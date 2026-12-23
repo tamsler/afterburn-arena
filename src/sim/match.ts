@@ -13,7 +13,7 @@ import {
 /** Kickoff spots for blue as [x, z]. Orange uses the same spots turned by 180 degrees. */
 const KICKOFFS: [number, number][] = [[-19, -26], [19, -26], [-3.5, -38], [3.5, -38], [0, -44]];
 /** Respawn spots for blue as [x, z]. */
-const RESPAWNS: [number, number][] = [[-24, -40], [24, -40], [-28, -34], [28, -34]];
+export const RESPAWNS: [number, number][] = [[-24, -40], [24, -40], [-28, -34], [28, -34]];
 
 export function createMatch(config: Partial<MatchConfig> = {}): MatchState {
   const full: MatchConfig = { teamSize: 1, duration: MATCH.duration, replays: false, seed: 1, practice: false, unlimitedBoost: false, ...config };
@@ -129,7 +129,8 @@ function judgeTouch(m: MatchState, car: CarState, events: SimEvent[]): void {
       events.push({ type: 'shot', car: car.id });
     }
     m.shooter = car.id;
-  } else {
+  } else if (m.shooter !== null && m.cars[m.shooter].team === car.team) {
+    // An opponent's touch may only deflect the shot, which then counts once even if it goes in.
     m.shooter = null;
   }
   m.threat = heading;

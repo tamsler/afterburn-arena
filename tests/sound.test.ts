@@ -152,4 +152,11 @@ describe('limits', () => {
     expect(l.admit('later', 0.1, 6)).toEqual([]);
     expect(l.count).toBe(0);
   });
+  it('can end only some sounds', () => {
+    const l = new Limits<string>();
+    for (const name of ['click', 'horn', 'hit']) l.add(name, 0.5, 5);
+    expect(l.clear((name) => name !== 'click')).toEqual(['horn', 'hit']);
+    expect(l.count).toBe(1);
+    expect(l.clear()).toEqual(['click']);
+  });
 });

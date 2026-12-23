@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MATCH, TICK_RATE } from '../src/sim/constants';
 import { v3 } from '../src/sim/math';
-import { createMatch, endReplay } from '../src/sim/match';
+import { createMatch, endReplay, RESPAWNS } from '../src/sim/match';
 import { playing, put, run } from './helpers';
 import type { MatchState } from '../src/sim/types';
 
@@ -148,5 +148,76 @@ describe('statistics', () => {
     expect(back.some((e) => e.type === 'save' && e.car === 1)).toBe(true);
     expect(m.stats[1].saves).toBe(1);
     expect(m.stats[0].shots).toBe(1);
+  });
+
+  /** A shot that is about to go in, with an opponent touching the ball on its way. */
+  const deflected = (goal: boolean) => {
+    const m = playing();
+    m.ball.pos = v3(0, 0.93, 20);
+    put(m, 0, v3(0, 0.29, 17), v3(0, 0, 1), v3(0, 1, 0), v3(0, 0, 14));
+    run(m, 0.3, {}, (e) => e.some((x) => x.type === 'shot'));
+    expect(m.stats[0].shots).toBe(1);
+    // Rolling along beside the ball, just touching it.
+    m.ball.pos = v3(0, 0.93, 38); m.ball.vel = v3(0, 0, 22); m.ball.spin = v3();
+    put(m, 1, v3(goal ? 1.2 : 0, 0.29, goal ? 38 : 42), v3(0, 0, goal ? 1 : -1), v3(0, 1, 0), v3(goal ? -2 : 0, 0, goal ? 22 : -20));
+    const ev = run(m, 1.5, {}, (e) => e.some((x) => x.type === 'goal'));
+    expect(ev.some((e) => e.type === 'hit' && e.car === 1)).toBe(true);
+    expect(ev.some((e) => e.type === 'goal')).toBe(goal);
+    return m;
+  };
+  it('counts a shot once when an opponent only deflects it in', () => {
+    const m = deflected(true);
+    expect(m.stats[0]).toMatchObject({ goals: 1, shots: 1 });
+  });
+  it('counts a new shot after a save', () => {
+    const m = deflected(false);
+    m.ball.pos = v3(0, 0.93, 20); m.ball.vel = v3(); m.ball.spin = v3();
+    put(m, 1, v3(-30, 0.29, 42), v3(0, 0, -1));
+    put(m, 0, v3(0, 0.29, 17), v3(0, 0, 1), v3(0, 1, 0), v3(0, 0, 14));
+    run(m, 0.3);
+    expect(m.stats[0].shots).toBe(2);
+  });
+});
+
+describe('between plays', () => {
+  it('fills the boost pads again at kickoff', () => {
+    const m = playing();
+    for (const p of m.pads) p.cooldown = 5;
+    m.ball.pos = v3(0, 1, 48); m.ball.vel = v3(0, 0, 20);
+    run(m, 10, {}, (e) => e.some((x) => x.type === 'kickoff'));
+    expect(m.phase).toBe('countdown');
+    expect(m.pads.every((p) => p.cooldown === 0)).toBe(true);
+  });
+
+  it('does not jump at the start for a button held through the countdown', () => {
+    const m = createMatch();
+    const ev = run(m, 4, { jump: true });
+    expect(m.phase).toBe('play');
+    expect(ev.some((e) => e.type === 'jump')).toBe(false);
+    run(m, 0.1);
+    expect(run(m, 0.1, { jump: true }).some((e) => e.type === 'jump')).toBe(true);
+  });
+});
+
+describe('demolished cars', () => {
+  it('collect no boost', () => {
+    const m = playing();
+    const pad = m.pads[0];
+    const c = m.cars[0];
+    put(m, 0, v3(pad.x, 0.29, pad.z), v3(0, 0, 1));
+    c.boost = 0; c.demolished = true; c.respawn = 1;
+    expect(run(m, 0.5).some((e) => e.type === 'pad')).toBe(false);
+    expect(c.boost).toBe(0);
+  });
+
+  it('come back at a free spot', () => {
+    for (let seed = 1; seed <= 12; seed++) {
+      const m = playing({ teamSize: 2, seed });
+      // Everyone else waits at the spots of the blue team, except for one.
+      RESPAWNS.slice(0, 3).forEach(([x, z], i) => put(m, i + 1, v3(x, 0.29, z), v3(0, 0, 1)));
+      m.cars[0].demolished = true; m.cars[0].respawn = 0.01;
+      const back = run(m, 0.05).find((e) => e.type === 'respawn')!;
+      for (const c of m.cars.slice(1)) expect(Math.hypot(c.pos.x - back.pos.x, c.pos.z - back.pos.z), `seed ${seed}`).toBeGreaterThan(2.5);
+    }
   });
 });

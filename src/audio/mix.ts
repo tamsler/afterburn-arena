@@ -126,11 +126,11 @@ export class Limits<T> {
 
   add(item: T, loudness: number, until: number): void { this.active.push({ item, loudness, until }); }
 
-  /** Forget every sound and return them, so that they can be stopped. */
-  clear(): T[] {
-    const all = this.active.map((a) => a.item);
-    this.active = [];
+  /** Forget every sound that `which` picks and return them, so that they can be stopped. */
+  clear(which: (item: T) => boolean = () => true): T[] {
+    const gone = this.active.filter((a) => which(a.item));
+    this.active = this.active.filter((a) => !gone.includes(a));
     this.started.clear();
-    return all;
+    return gone.map((a) => a.item);
   }
 }

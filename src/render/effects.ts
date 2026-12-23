@@ -126,6 +126,7 @@ export class Effects {
     this.clear();
     this.group.traverse((o) => {
       if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
+      if (o instanceof THREE.InstancedMesh) o.dispose();
     });
   }
 

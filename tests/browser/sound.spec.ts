@@ -180,6 +180,20 @@ test('lets a new crowd volume be heard while the match is paused', async ({ page
   expect(await level(page, 'allOut')).toBeGreaterThan(0.002);
 });
 
+test('plays the click of a choice that starts a match to its end', async ({ page }) => {
+  await page.goto('/?debug');
+  await page.waitForFunction(() => window.game?.mode === 'menu');
+  await page.keyboard.press('ArrowDown');
+  await running(page);
+  await page.keyboard.press('ArrowUp');
+  await page.waitForTimeout(500);
+  const left = await page.evaluate(() => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Enter' }));
+    return { mode: window.game.mode, count: (window.game.sound as unknown as Inside).shots.count };
+  });
+  expect(left).toEqual({ mode: 'match', count: 1 });
+});
+
 /** A gamepad that tests can press. */
 test('makes menu sounds for keyboard, mouse and gamepad', async ({ page }) => {
   await addPad(page);

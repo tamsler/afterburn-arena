@@ -96,6 +96,13 @@ export class World {
     this.scene.add(this.arena.group, this.ball.group);
     this.buildComposer();
     window.addEventListener('resize', () => this.resize());
+    this.watchDisplay();
+  }
+
+  /** A display with other pixels does not have to change the size of the window. */
+  private watchDisplay(): void {
+    window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`)
+      .addEventListener('change', () => { this.resize(); this.watchDisplay(); }, { once: true });
   }
 
   /** A small lit room, blurred into an environment map, gives paint and glass something to reflect. */
@@ -125,7 +132,6 @@ export class World {
     const q = QUALITY[this.quality];
     for (const p of this.composer?.passes ?? []) p.dispose();
     this.composer?.dispose();
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.pixels));
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: q.samples });
     this.composer = new EffectComposer(this.renderer, target);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
@@ -140,6 +146,8 @@ export class World {
   resize(): void {
     const w = Math.max(1, window.innerWidth);
     const h = Math.max(1, window.innerHeight);
+    // Zooming the page or moving it to another display changes this.
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, QUALITY[this.quality].pixels));
     this.renderer.setSize(w, h, false);
     this.composer.setPixelRatio(this.renderer.getPixelRatio());
     this.composer.setSize(w, h);

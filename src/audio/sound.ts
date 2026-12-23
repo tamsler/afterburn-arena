@@ -26,7 +26,7 @@ export interface Scene {
   practice: boolean;
 }
 
-interface Shot { out: GainNode; sources: AudioScheduledSourceNode[] }
+interface Shot { out: GainNode; sources: AudioScheduledSourceNode[]; menu: boolean }
 
 interface Rig { ctx: AudioContext; chain: Chain; noise: AudioBuffer; crowd: Crowd }
 
@@ -142,7 +142,7 @@ export class Sound {
     // Unhook a finished sound, so that nothing is left behind it in the graph.
     let left = sources.length;
     for (const s of sources) s.onended = () => { if (--left === 0) panner.disconnect(); };
-    this.shots.add({ out, sources }, loudness, end);
+    this.shots.add({ out, sources, menu: to === this.rig!.chain.menu }, loudness, end);
   }
 
   private stop(s: Shot): void {
@@ -151,9 +151,9 @@ export class Sound {
     for (const source of s.sources) source.stop(now + 0.06);
   }
 
-  /** End every short sound, for example when a replay is skipped. */
+  /** End every short sound of the arena, for example when a replay is skipped. The click that did it goes on. */
   cut(): void {
-    for (const s of this.shots.clear()) this.stop(s);
+    for (const s of this.shots.clear((shot) => !shot.menu)) this.stop(s);
     this.rig?.crowd.calm();
   }
 

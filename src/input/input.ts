@@ -65,6 +65,8 @@ export class Input {
       this.spent.delete(e.code);
       if (this.keyboard.actions(e.code).includes('jump')) this.jump.release();
       this.keyboard.release(e.code);
+      // macOS does not report keys that are let go while Command is held.
+      if (/^Meta/.test(e.code)) { this.keyboard.clear(); this.jump.release(); }
     });
     window.addEventListener('mousedown', (e) => {
       this.cancel();
@@ -89,13 +91,15 @@ export class Input {
   private leave(): void {
     this.cancel();
     this.clear();
+    // Whatever is let go while the game is not looking goes unnoticed.
+    this.keyboard.clear();
+    this.mouseBoost = false;
     this.spent.clear();
     this.on.blur();
   }
 
+  /** Forget what was pressed so far. Keys that are still held go on working, because they are not reported again. */
   clear(): void {
-    this.keyboard.clear();
-    this.mouseBoost = false;
     this.jump.clear();
     this.current = neutralInput();
   }
@@ -104,6 +108,7 @@ export class Input {
     if (device === this.device) return;
     this.device = device;
     this.clear();
+    if (device === 'keyboard') this.pad.rest();
     this.on.device(device);
   }
 
@@ -148,7 +153,7 @@ export class Input {
     this.padConnected = !!pad;
     if (pad) {
       const fresh = this.pad.pressed(pad);
-      if (this.pad.active(pad)) this.use('gamepad');
+      if (fresh.buttons.length || fresh.firm.length || this.pad.moved(pad)) this.use('gamepad');
       if (fresh.buttons.length) this.on.padPress();
       if (this.waiting) {
         const { device } = this.waiting;
@@ -162,6 +167,8 @@ export class Input {
           if (key && this.on.menu(key)) continue;
           const action = this.bindings.onButton(button);
           if (action) this.act(action);
+          // The button that confirms also skips a replay, wherever jump is.
+          if (key === 'confirm') this.on.skip();
         }
         for (const direction of fresh.stick) this.on.menu(direction);
       }
@@ -170,8 +177,9 @@ export class Input {
         this.current = this.pad.read(pad);
         return;
       }
-    } else if (this.device === 'gamepad') {
-      this.use('keyboard');
+    } else {
+      this.pad.rest();
+      if (this.device === 'gamepad') this.use('keyboard');
     }
     this.current = this.keyboard.read(dt);
     if (this.mouseBoost) this.current.boost = true;

@@ -2,6 +2,17 @@
 
 Each version has its own section, newest first. The numbers are explained in [AGENTS.md](AGENTS.md).
 
+## 1.1.1
+
+Fixes from a review of the whole game.
+
+- Keys that you hold through a replay or a pause keep working afterwards.
+- A gamepad with a worn stick no longer takes over from the keyboard.
+- The A button skips a replay even if you moved jump to another button.
+- A shot that an opponent deflects into the goal counts as one shot, not two.
+- Pausing no longer changes the view, and keys no longer reach the game behind the pause menu.
+- The picture stays sharp when you zoom the page or move it to another display.
+
 ## 1.1.0
 
 The ground now reacts to what happens on it.
