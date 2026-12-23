@@ -405,7 +405,8 @@ export class Effects {
     const speed = Math.hypot(c.vel.x, c.vel.y, c.vel.z);
     if (c.sliding && speed > 4) {
       for (const x of [-0.36, 0.36]) {
-        const p = new THREE.Vector3(x, -0.24, -0.42).applyMatrix4(m);
+        // Smoke comes from the wheels, which do not lean with the body.
+        const p = new THREE.Vector3(x, -0.24, -0.42).applyMatrix4(view.group.matrixWorld);
         this.particles.emit(p.x, p.y, p.z, c.vel.x * 0.3 + rand(-1.5, 1.5), rand(0.4, 2.4), c.vel.z * 0.3 + rand(-1.5, 1.5), { color: new THREE.Color(0.16, 0.18, 0.24), size: rand(0.16, 0.34), life: rand(0.35, 0.8), drag: 2 });
         if (Math.random() < 0.6) this.particles.emit(p.x, p.y, p.z, c.vel.x * 0.6 + rand(-3, 3), rand(1, 4), c.vel.z * 0.6 + rand(-3, 3), { color: EMBER, size: 0.035, life: 0.4, drag: 1, gravity: 9, streak: 1.4 });
       }

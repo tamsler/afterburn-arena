@@ -139,7 +139,7 @@ function stage(look: Partial<Look> = {}) {
     frame.cars.forEach((c, i) => { cars[i].update(c, 1 / 60, time); cars[i].group.updateMatrixWorld(true); });
     effects.update(frame, 1 / 60, camera, new THREE.Color());
   };
-  return { match, effects, at, run, draw };
+  return { match, cars, effects, at, run, draw };
 }
 const goal = (scorer: number | null, team: 0 | 1 = 0, ownGoal = false): SimEvent =>
   ({ type: 'goal', pos: v3(0, 1, team ? -52 : 52), info: { team, scorer, ownGoal, speed: 30 } });
@@ -212,6 +212,25 @@ describe('effects in live play', () => {
     expect(count()).toEqual(born);
     s.run(1, 5);
     expect(count()).toEqual([0, 0, 0]);
+  });
+});
+
+describe('effects of a leaning car', () => {
+  it('start at the exhausts in the body, and at the wheels on the ground', () => {
+    const s = stage();
+    const c = s.match.cars[0];
+    Object.assign(c, { vel: v3(9, 0, 9), boosting: true, sliding: true });
+    s.draw(1, new THREE.Vector3(3, 4, 0));
+    const emit = vi.spyOn(Particles.prototype, 'emit');
+    const { group, body, nozzles } = s.cars[0];
+    body.position.y = 0.05;
+    body.rotation.set(0.1, 0, 0.17);
+    group.updateMatrixWorld(true);
+    for (let i = 0; i < 3; i++) s.effects.update(s.at(1 + i / 60), 1 / 60, new THREE.Vector3(3, 4, 0), new THREE.Color());
+    const own = emit.mock.calls.map(([x, y, z]) => new THREE.Vector3(x, y, z)).filter((p) => p.distanceTo(group.position) < 1.5);
+    const near = (at: THREE.Vector3, on: THREE.Object3D) => own.filter((p) => p.distanceTo(at.clone().applyMatrix4(on.matrixWorld)) < 0.001).length;
+    for (const n of nozzles) expect(near(n, body)).toBeGreaterThan(0);
+    for (const x of [-0.36, 0.36]) expect(near(new THREE.Vector3(x, -0.24, -0.42), group)).toBeGreaterThan(0);
   });
 });
 
