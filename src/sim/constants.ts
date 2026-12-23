@@ -58,6 +58,8 @@ export const CAR = {
   coastDecel: 5.2,
   boostAccel: 9.9,
   airThrottleAccel: 0.7,
+  /** How fast boost swings the flight path left or right toward the nose, per second. */
+  airSteer: 2.4,
 
   /** [speed, turning curvature] pairs. Higher speed turns wider. */
   turn: [[0, 0.68], [5, 0.41], [10, 0.24], [15, 0.145], [18, 0.112], [23, 0.088]] as const,
@@ -71,6 +73,8 @@ export const CAR = {
   stickForce: 2,
   stickMinSpeed: 3,
   stickFullSpeed: 9,
+  /** Added to it at top speed off the floor, so that the bounce out of a curve cannot throw the car off. */
+  stickFast: 3,
 
   jumpSpeed: 3,
   jumpHoldAccel: 14,

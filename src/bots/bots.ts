@@ -9,7 +9,7 @@ import {
   attackDir, neutralInput, type CarState, type ControlInput, type MatchState, type Team,
 } from '../sim/types';
 import { bearing, driveTo, landing, orient } from './drive';
-import { aerialDemand, findIntercept, flat, travelTime, type Intercept } from './estimate';
+import { aerialDemand, findIntercept, flat, noseFor, travelTime, type Intercept } from './estimate';
 import { SKILLS, type Difficulty, type Skill } from './skill';
 
 export type Role = 'attack' | 'support';
@@ -394,7 +394,7 @@ export class Bots {
     const need = aerialDemand(c, aim, Math.max(left, 0.2), t < 0.02);
     const missed = left < -0.15 || (t > 0.4 && !need && left > 0.25) || (c.boost <= 0 && left > 0.4);
     if (missed) { b.move = null; return landing(c); }
-    const dir = need ? norm(need) : norm(sub(m.ball.pos, c.pos));
+    const dir = need ? noseFor(c, need) : norm(sub(m.ball.pos, c.pos));
     const face = orient(c, qLook(dir, v3(0, 1, 0)));
     const facing = dot(forwardOf(c), dir);
     return { ...face, jump: t < 0.2, boost: t > 0.1 && facing > 0.85 && (!need || len(need) > 1.5) };

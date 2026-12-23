@@ -55,3 +55,14 @@ export function aerialDemand(c: CarState, target: Vec3, t: number, jumping: bool
   );
   return len(need) < CAR.boostAccel * 0.92 ? need : null;
 }
+
+/** Where to point the nose so that boost, which also swings the flight path toward it, gives this acceleration. */
+export function noseFor(c: CarState, need: Vec3): Vec3 {
+  const speed = Math.hypot(c.vel.x, c.vel.z);
+  if (speed < 0.5) return norm(need);
+  const [x, z] = [c.vel.x / speed, c.vel.z / speed];
+  // Across the flight path boost does more, so less of the nose has to point that way.
+  const across = need.x * z - need.z * x;
+  const less = across * (CAR.boostAccel / (CAR.boostAccel + CAR.airSteer * speed) - 1);
+  return norm(v3(need.x + z * less, need.y, need.z - x * less));
+}

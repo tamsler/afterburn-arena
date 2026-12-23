@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { forwardOf, placeCar, upOf } from '../src/sim/car';
-import { BALL, BOOST, CAR, MATCH, TICK_RATE } from '../src/sim/constants';
+import { ARENA, BALL, BOOST, CAR, MATCH, TICK_RATE } from '../src/sim/constants';
 import { dot, len, v3 } from '../src/sim/math';
 import { sampleArena, surface } from '../src/sim/arena';
 import { playing, put, run } from './helpers';
@@ -85,6 +85,47 @@ describe('walls and ceiling', () => {
     run(m, 1.8, (t) => ({ throttle: len(m.cars[0].vel) > 0.5 && t < 0.6 ? -1 : 0 }));
     expect(m.cars[0].pos.y).toBeLessThan(18.5);
     expect(m.cars[0].grounded).toBe(false);
+  });
+
+  /** On the side wall at a height of 9, driving level along it. */
+  const alongWall = (speed: number) => {
+    const m = playing();
+    put(m, 0, v3(ARENA.halfWidth - 0.29, 9, -35), v3(0, 0, 1), v3(-1, 0, 0), v3(0, 0, speed));
+    m.cars[0].boost = 100;
+    return m;
+  };
+
+  it.each([9, 14, 20])('keeps its height along a wall at %d m/s', (speed) => {
+    const m = alongWall(speed);
+    run(m, 3, { throttle: 1 }, () => { expect(m.cars[0].wheelContacts).toBe(4); });
+    expect(m.cars[0].pos.y).toBeCloseTo(9, 1);
+  });
+
+  it('sinks faster and faster on a wall as it slows, then falls', () => {
+    const m = alongWall(14);
+    const c = m.cars[0];
+    run(m, 1, {});
+    expect(c.pos.y).toBeGreaterThan(8.9);
+    run(m, 1, {});
+    expect(c.grounded).toBe(true);
+    expect(c.pos.y).toBeLessThan(8.9);
+    run(m, 1, {});
+    expect(c.grounded).toBe(false);
+    expect(c.pos.y).toBeLessThan(7);
+  });
+
+  it.each([30, 60, 90])('holds on from the floor over the wall to the ceiling at full boost, at %d degrees to the wall', (degrees) => {
+    const a = (degrees * Math.PI) / 180;
+    const m = playing();
+    const c = m.cars[0];
+    put(m, 0, v3(ARENA.halfWidth - 10, 0.29, -30), v3(Math.sin(a), 0, Math.cos(a)), v3(0, 1, 0), v3(Math.sin(a) * 23, 0, Math.cos(a) * 23));
+    let onCeiling = false;
+    run(m, 3, () => { c.boost = 100; return { throttle: 1, boost: true }; }, () => {
+      expect(c.wheelContacts).toBeGreaterThan(2);
+      onCeiling ||= c.groundNormal.y < -0.99;
+      return Math.abs(c.pos.z) > 35;
+    });
+    expect(onCeiling).toBe(true);
   });
 
   it('keeps the second jump after falling off the ceiling', () => {
@@ -360,6 +401,50 @@ describe('jumps and dodges', () => {
 });
 
 describe('air', () => {
+  /** Jump at `speed`, turn the nose to `degrees` on the right (left if negative) and hold it there. */
+  const turnInAir = (speed: number, degrees: number, boost: boolean) => {
+    const m = playing();
+    const c = m.cars[0];
+    put(m, 0, v3(0, 0.29, -20), v3(0, 0, 1), v3(0, 1, 0), v3(0, 0, speed));
+    c.boost = 100;
+    const heading = (v: { x: number; z: number }) => (Math.atan2(-v.x, v.z) * 180) / Math.PI;
+    run(m, 1.25, (t) => ({
+      jump: t < 0.2, boost: boost && t > 0.15,
+      yaw: t > 0.1 ? Math.max(-1, Math.min(1, (degrees - heading(forwardOf(c))) / 25 + c.spin.y * 0.25)) : 0,
+    }));
+    expect(c.grounded).toBe(false);
+    return { path: heading(c.vel), nose: heading(forwardOf(c)), speed: Math.hypot(c.vel.x, c.vel.z), rise: c.vel.y };
+  };
+
+  it.each([[8, 60], [14, 30], [14, -60], [14, 90], [22, -90]])('flies where the nose points when it boosts, at %d m/s turned by %d degrees', (speed, degrees) => {
+    const { path, nose, speed: after } = turnInAir(speed, degrees, true);
+    expect(Math.abs(nose - degrees)).toBeLessThan(15);
+    expect(Math.abs(path - nose)).toBeLessThan(20);
+    expect(after).toBeGreaterThan(speed);
+  });
+
+  it('keeps flying the same way when the nose turns without boost, and climbs no faster with it', () => {
+    const off = turnInAir(14, 60, false);
+    expect(Math.abs(off.nose - 60)).toBeLessThan(6);
+    expect(Math.abs(off.path)).toBeLessThan(1);
+    // The nose is not quite level, so boost itself lifts the car a little.
+    expect(Math.abs(turnInAir(14, 60, true).rise - off.rise)).toBeLessThan(0.3);
+  });
+
+  it('turns after a flip with a steering key pressed during it, but not with one held since before', () => {
+    const turned = (from: number) => {
+      const m = playing();
+      const c = m.cars[0];
+      put(m, 0, v3(0, 9, -20), v3(0, 0, 1), v3(0, 1, 0), v3(0, 0, 14));
+      run(m, 1.1, (t) => ({ pitch: t < 0.3 ? -1 : 0, jump: t > 0.05 && t < 0.15, yaw: t >= from ? 1 : 0 }));
+      const f = forwardOf(c);
+      return Math.atan2(-f.x, f.z);
+    };
+    const [during, before] = [turned(0.4), turned(0.04)];
+    expect(during).toBeGreaterThan(0.5);
+    expect(Math.abs(before)).toBeLessThan(0.2);
+  });
+
   it('sustains an aerial on boost', () => {
     const m = onFloor();
     m.cars[0].boost = 100;

@@ -142,8 +142,13 @@ function drive(c: CarState, input: ControlInput, boosting: boolean): void {
   addTo(c.spin, n, (target - yaw) * damp(c.sliding ? CAR.slideTurnResponse : CAR.turnResponse, DT));
 
   // Moving cars are pressed onto the surface so that walls and ceiling can be driven.
-  const stick = GRAVITY * CAR.stickForce * smoothstep(CAR.stickMinSpeed, CAR.stickFullSpeed, len(c.vel));
-  addTo(c.vel, n, -stick * (1 - 0.75 * Math.max(0, n.y)) * DT);
+  const going = len(c.vel);
+  const hold = smoothstep(CAR.stickMinSpeed, CAR.stickFullSpeed, going);
+  const floor = Math.max(0, n.y);
+  const stick = CAR.stickForce * hold * (1 - 0.75 * floor) + CAR.stickFast * smoothstep(CAR.stickFullSpeed, CAR.maxSpeed, going) * (1 - floor);
+  addTo(c.vel, n, -GRAVITY * stick * DT);
+  // Speed also keeps them from sinking sideways down a wall. Driving up it still costs speed.
+  if (!c.sliding) addTo(c.vel, right, GRAVITY * right.y * hold * DT);
 }
 
 /**
@@ -168,6 +173,21 @@ function airControl(c: CarState, input: ControlInput): void {
   local.z += (input.roll * CAR.rollAccel - local.z * CAR.rollDamp) * DT;
   c.spin = qRotate(c.rot, local);
   addTo(c.vel, forwardOf(c), input.throttle * CAR.airThrottleAccel * DT);
+}
+
+/**
+ * Boost in the air swings the flight path left or right toward the nose without costing speed, so that the car
+ * goes where it points. Climbing and falling are left to boost and gravity.
+ */
+function steerFlight(c: CarState): void {
+  const nose = forwardOf(c);
+  const speed = Math.hypot(c.vel.x, c.vel.z);
+  if (speed < 0.5) return;
+  // Strongest across the path, and nothing for a nose that points straight back, which brakes.
+  const a = ((nose.x * c.vel.z - nose.z * c.vel.x) / speed) * CAR.airSteer * DT;
+  const { x, z } = c.vel;
+  c.vel.x = x * Math.cos(a) + z * Math.sin(a);
+  c.vel.z = z * Math.cos(a) - x * Math.sin(a);
 }
 
 /** Rotation, as a world-space axis times angle, that takes `from` to `to` the short way. */
@@ -203,11 +223,13 @@ function dodging(c: CarState, input: ControlInput): void {
   if (c.vel.y < 0 && c.dodgeLeft > 0.9 && sampleArena(c.pos.x, c.pos.y, c.pos.z, s).d < CAR.dodgeClearance) {
     c.vel.y *= 1 - damp(CAR.dodgeHoverRate, DT);
   }
+  // Only a direction held since the flip began is part of it. One pressed later steers as soon as the flip is over.
+  if (Math.abs(input.yaw) < 0.15 || input.yaw * c.staleInput.yaw < 0) c.staleInput.yaw = 0;
   c.dodge -= DT;
   if (c.dodge <= 0) {
     c.dodge = 0;
     c.settling = true;
-    c.staleInput = { pitch: input.pitch, yaw: input.yaw, roll: input.roll };
+    c.staleInput = { pitch: input.pitch, yaw: c.staleInput.yaw, roll: input.roll };
   }
 }
 
@@ -333,6 +355,7 @@ function jumping(c: CarState, input: ControlInput, up: Vec3, events: SimEvent[])
   const side = Math.abs(input.yaw) >= Math.abs(input.roll) ? input.yaw : input.roll;
   if (Math.max(Math.abs(input.pitch), Math.abs(side)) > CAR.dodgeDeadzone) {
     startDodge(c, -input.pitch, side, events);
+    c.staleInput.yaw = input.yaw;
   } else {
     addTo(c.vel, up, CAR.jumpSpeed);
     events.push({ type: 'jump', car: c.id, second: true, pos: clone(c.pos), normal: up });
@@ -396,6 +419,7 @@ export function updateCar(c: CarState, input: ControlInput, events: SimEvent[]):
     c.boost = Math.max(0, c.boost - BOOST.drain * DT);
     const fwd = c.grounded ? norm(onPlane(forwardOf(c), c.groundNormal)) : forwardOf(c);
     addTo(c.vel, fwd, CAR.boostAccel * DT);
+    if (!c.grounded && c.dodge <= 0 && c.recover <= 0) steerFlight(c);
   }
 
   c.vel.y -= GRAVITY * DT;

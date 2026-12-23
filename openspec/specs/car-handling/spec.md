@@ -25,11 +25,23 @@ Holding powerslide while on a surface SHALL reduce sideways grip so that the car
 - **THEN** the car's heading turns faster than it would without powerslide and the car slides
 
 ### Requirement: Wall and ceiling driving
-Cars SHALL be able to drive on walls and across the ceiling, and SHALL lose hold of them when moving too slowly.
+Cars SHALL be able to drive on walls and across the ceiling, held there by their speed, and SHALL lose hold of them when moving too slowly.
 
 #### Scenario: Drive up a wall
 - **WHEN** a car drives into a side wall at cruising speed
 - **THEN** it follows the curve and continues up the wall
+
+#### Scenario: Along a wall
+- **WHEN** a car drives level along a wall at 9 meters per second or more without powersliding
+- **THEN** it keeps its height for as long as it keeps that speed
+
+#### Scenario: Slowing down on a wall
+- **WHEN** the player lets go of the throttle on a wall
+- **THEN** the car sinks more and more as it slows, and falls once it is too slow
+
+#### Scenario: Full boost from wall to ceiling
+- **WHEN** a car drives up a wall and onto the ceiling at top speed
+- **THEN** its wheels stay on the surface all the way
 
 #### Scenario: Stopping upside down
 - **WHEN** a car on the ceiling slows to a stop
@@ -87,6 +99,10 @@ A dodge SHALL end level, facing the way it started, and the car SHALL then stay 
 - **WHEN** a dodge is cut short by hitting a wall
 - **THEN** the car levels itself and lands on its wheels
 
+#### Scenario: Steering pressed during a flip
+- **WHEN** the player first presses a steering direction while a flip is under way and keeps holding it
+- **THEN** the car turns that way as soon as the flip is over
+
 #### Scenario: Taking over in the air
 - **WHEN** the car is well above the ground after a dodge and the player presses a pitch or roll direction again
 - **THEN** air control returns to the player
@@ -109,6 +125,17 @@ In the air, except while leveling itself after a dodge, a car SHALL respond to p
 #### Scenario: Sustained aerial
 - **WHEN** the player jumps, pitches the nose up and holds boost
 - **THEN** the car climbs well above jump height for as long as boost lasts
+
+### Requirement: Steering with boost in the air
+Boosting in the air SHALL swing the flight path left or right toward where the nose points, without costing speed. It SHALL NOT change how fast the car climbs or falls beyond the push of the boost itself.
+
+#### Scenario: Turning in the air
+- **WHEN** a car jumps at driving speed, turns its nose to one side and boosts
+- **THEN** within about a second it flies where the nose points
+
+#### Scenario: Turning without boost
+- **WHEN** a car turns its nose in the air without boosting
+- **THEN** it keeps flying the way it was going
 
 ### Requirement: Recovery
 A car that comes to rest on its roof or side SHALL be able to right itself.
