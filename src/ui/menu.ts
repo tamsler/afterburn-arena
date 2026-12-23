@@ -1,4 +1,5 @@
 import { ACCENTS, BLASTS, BODIES, PAINTS, TRAILS } from '../looks';
+import { ARENAS } from '../arenas';
 import { CHOICES, type Settings } from '../settings';
 import type { MatchState } from '../sim/types';
 import { ACTIONS, hasButton, usableKey, type Action, type Bindings, type Device, type Outcome } from '../input/bindings';
@@ -47,6 +48,7 @@ interface Row {
 }
 
 const LABEL: { [K in keyof Settings]: (v: Settings[K]) => string } = {
+  arena: (v) => ARENAS[v],
   quality: (v) => ({ low: 'Low', medium: 'Medium', high: 'High' })[v],
   shake: (v) => (v ? 'On' : 'Off'),
   fov: (v) => `${v}°`,
@@ -195,6 +197,7 @@ export class Menu {
         { label: 'Quit to menu', go: () => this.on.quit() },
       ],
       settings: [
+        { label: 'Arena', key: 'arena' as const },
         { label: 'Volume', key: 'volume' as const },
         { label: 'Crowd volume', key: 'crowd' as const },
         { label: 'Graphics', key: 'quality' as const },

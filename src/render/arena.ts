@@ -4,6 +4,7 @@ import { ARENA } from '../sim/constants';
 import { createPads } from '../sim/pads';
 import type { Team } from '../sim/types';
 import { GLSL, TEAM_COLOR } from './palette';
+import { GLOW, GLOWING, theme } from './theme';
 
 const { height: H, curve: R, halfLength: L, goalHalfWidth: GW, goalHeight: GH, goalDepth: GD } = ARENA;
 export const MAX_GLOWS = 8;
@@ -15,6 +16,7 @@ export class ArenaView {
   readonly group = new THREE.Group();
   /** Uniforms shared by every arena shader. */
   readonly shared = {
+    ...theme,
     uTime: { value: 0 },
     uBlue: { value: TEAM_COLOR[0] },
     uOrange: { value: TEAM_COLOR[1] },
@@ -67,6 +69,8 @@ export class ArenaView {
 
   private material(p: {
     vertex?: string; fragment: string; uniforms?: Record<string, THREE.IUniform>; additive?: boolean;
+    /** The fragment writes `glowing`. */
+    glowing?: boolean;
     transparent?: boolean; side?: THREE.Side;
   }): THREE.ShaderMaterial {
     return new THREE.ShaderMaterial({
@@ -78,11 +82,12 @@ export class ArenaView {
           vPos = w.xyz; vUv = uv; vView = cameraPosition - w.xyz;
           gl_Position = projectionMatrix * viewMatrix * w;
         }`,
-      fragmentShader: `${GLSL}\nuniform float uExcite; uniform vec3 uFlash;\nvarying vec3 vPos; varying vec2 vUv; varying vec3 vView;\n${p.fragment}`,
+      fragmentShader: `${GLSL}${GLOW}\nuniform float uExcite; uniform vec3 uFlash;\nvarying vec3 vPos; varying vec2 vUv; varying vec3 vView;\n${p.fragment}`,
       transparent: p.transparent ?? p.additive ?? false,
       depthWrite: !(p.transparent ?? p.additive ?? false),
       blending: p.additive ? THREE.AdditiveBlending : THREE.NormalBlending,
       side: p.side ?? THREE.FrontSide,
+      ...(p.glowing ? GLOWING : {}),
     });
   }
 
@@ -95,24 +100,26 @@ export class ArenaView {
         uniform vec4 uGlowPos[${MAX_GLOWS}];
         uniform vec3 uGlowColor[${MAX_GLOWS}];
         uniform vec4 uShade[5];
+        uniform vec3 uGroundA; uniform vec3 uGroundB; uniform vec3 uLine;
+        uniform float uGroundTeam; uniform float uSeam; uniform float uPool; uniform float uLineTeam;
         void main() {
           vec2 p = vPos.xz;
           vec3 team = teamAt(p.y);
           float dist = length(vView);
           float far = 1.0 - smoothstep(25.0, 95.0, dist);
 
-          // Dark turf in mown bands, with fine texture close to the camera.
+          // Turf in mown bands, with fine texture close to the camera.
           float band = step(0.5, fract(p.y / 12.75 + 0.25));
           float grain = noise(p * 26.0) * 0.6 + noise(p * 60.0) * 0.4;
-          vec3 c = mix(vec3(0.010, 0.016, 0.030), vec3(0.016, 0.024, 0.044), band);
+          vec3 c = mix(uGroundA, uGroundB, band);
           c *= 0.72 + 0.56 * grain * far + 0.28 * (1.0 - far);
-          c += team * (0.006 + 0.026 * smoothstep(10.0, 52.0, abs(p.y)));
+          c += team * uGroundTeam * (0.006 + 0.026 * smoothstep(10.0, 52.0, abs(p.y)));
 
           // Hexagon seams that carry a slow pulse from the middle to both ends.
           float e = hexEdge(p / 3.4);
           float seam = 1.0 - smoothstep(0.012, 0.012 + fwidth(p.x) * 0.6 + 0.012, e);
           float pulse = smoothstep(0.93, 1.0, sin(abs(p.y) * 0.14 - uTime * 1.6));
-          c += team * seam * far * (0.05 + 0.3 * pulse);
+          c = shine(c, team * uSeam * seam * far * (0.05 + 0.3 * pulse));
 
           // Field markings.
           float r = length(p);
@@ -122,10 +129,10 @@ export class ArenaView {
           float area = max(box.x - 18.0, box.y - 14.0);
           m += line(area, 0.08) * step(abs(p.y), ${L.toFixed(1)});
           m += line(max(box.x - 11.5, box.y - 6.0), 0.06) * step(abs(p.y), ${L.toFixed(1)});
-          vec3 lineColor = mix(vec3(0.75, 0.85, 1.0), team * 1.6, smoothstep(2.0, 12.0, abs(p.y)));
-          c += lineColor * clamp(m, 0.0, 1.0) * 0.95;
+          vec3 lineColor = mix(uLine, team * 1.6, smoothstep(2.0, 12.0, abs(p.y)) * uLineTeam);
+          c = shine(c, lineColor * clamp(m, 0.0, 1.0) * 0.95);
           float goalLine = line(abs(p.y) - ${L.toFixed(1)}, 0.12) * step(abs(p.x), ${GW.toFixed(1)});
-          c += team * goalLine * 2.6;
+          c = shine(c, team * goalLine * 2.6);
 
           // Shadows, then colored light from boosts, cars and explosions.
           for (int i = 0; i < 5; i++) {
@@ -136,7 +143,7 @@ export class ArenaView {
           }
           for (int i = 0; i < ${MAX_GLOWS}; i++) {
             float d = distance(vPos, uGlowPos[i].xyz) / uGlowPos[i].w;
-            c += uGlowColor[i] * (0.35 + 0.65 * grain) / (1.0 + 7.0 * d * d) * smoothstep(1.6, 0.2, d);
+            c += uPool * uGlowColor[i] * (0.35 + 0.65 * grain) / (1.0 + 7.0 * d * d) * smoothstep(1.6, 0.2, d);
           }
           c += uFlash * 0.10;
           // Grazing sheen from the stadium lights.
@@ -200,6 +207,7 @@ export class ArenaView {
       fragment: /* glsl */ `
         uniform vec4 uHit[4];
         uniform float uHitPower[4];
+        uniform vec3 uGlass; uniform float uGlassAlpha;
         void main() {
           if (abs(vPos.x) < ${GW.toFixed(2)} && vPos.y < ${GH.toFixed(2)} && abs(vPos.z) > ${(L - 0.4).toFixed(2)}) discard;
           vec3 team = teamAt(vPos.z);
@@ -225,11 +233,12 @@ export class ArenaView {
             float spot = exp(-d * d * 0.22) * exp(-age * 5.0);
             ring += (wave * (0.25 + 1.6 * hex) + spot * 1.4) * uHitPower[i] * (1.0 - age / 1.2);
           }
-          c += mix(team, vec3(1.0), 0.35) * ring;
+          vec3 struck = mix(team, vec3(1.0), 0.35) * ring;
+          c += struck;
           c += uFlash * (0.02 + hex * 0.12);
-          float alpha = 0.10 + 0.55 * low * low + 0.16 * high;
-          c += vec3(0.006, 0.010, 0.022) * alpha;
-          gl_FragColor = vec4(c, alpha);
+          float alpha = (0.10 + 0.55 * low * low + 0.16 * high) * uGlassAlpha;
+          c += uGlass * alpha;
+          gl_FragColor = vec4(c, max(alpha, covering(struck)));
         }`,
     });
     // Blend as "add light, then dim what is behind", so lines glow and the panel stays glassy.
@@ -247,12 +256,13 @@ export class ArenaView {
     const mesh = new THREE.Mesh(g, this.material({
       additive: true, side: THREE.DoubleSide,
       fragment: /* glsl */ `
+        uniform float uCeiling;
         void main() {
           vec3 team = teamAt(vPos.z);
           float e = hexEdge(vPos.xz / 4.2);
           float hex = 1.0 - smoothstep(0.01, 0.02 + fwidth(vPos.x) * 0.3, e);
           float close = 1.0 - smoothstep(10.0, 55.0, length(vView));
-          gl_FragColor = vec4(team * hex * (0.03 + 0.18 * close) + uFlash * hex * 0.05, 1.0);
+          gl_FragColor = vec4(uCeiling * team * hex * (0.03 + 0.18 * close) + uFlash * hex * 0.05, 1.0);
         }`,
     }));
     mesh.renderOrder = 1;
@@ -264,7 +274,7 @@ export class ArenaView {
     const team: Team = end === -1 ? 0 : 1;
     const color = TEAM_COLOR[team];
     const net = this.material({
-      additive: true, side: THREE.DoubleSide, uniforms: { uColor: { value: color } },
+      glowing: true, side: THREE.DoubleSide, uniforms: { uColor: { value: color } },
       fragment: /* glsl */ `
         uniform vec3 uColor;
         void main() {
@@ -272,7 +282,9 @@ export class ArenaView {
           float depth = smoothstep(${L.toFixed(1)}, ${(L + GD).toFixed(1)}, abs(vPos.z));
           float scan = smoothstep(0.75, 1.0, sin(vPos.y * 1.6 - uTime * 2.5));
           vec3 c = uColor * (g * (0.55 + 0.5 * scan) + 0.05 + 0.06 * depth);
-          gl_FragColor = vec4(c * (1.0 + uExcite * 1.5) + uFlash * g * 0.3, 1.0);
+          // Between its strings a net has to darken a bright background too, or its color would not be seen.
+          vec4 lit = glowing(c * (1.0 + uExcite * 1.5) + uFlash * g * 0.3);
+          gl_FragColor = vec4(lit.rgb, max(lit.a, uCover * 0.72));
         }`,
     });
     const panel = (w: number, h: number, place: (m: THREE.Mesh) => void) => {
@@ -342,10 +354,11 @@ export class ArenaView {
     sweep([[1.6, 0], [1.6, 7.6]], this.material({
       side: THREE.DoubleSide,
       fragment: /* glsl */ `
+        uniform vec3 uBarrier; uniform float uStandTeam;
         void main() {
           if (abs(vPos.x) < ${(GW + 1).toFixed(1)} && abs(vPos.z) > ${L.toFixed(1)}) discard;
           vec3 team = teamAt(vPos.z);
-          vec3 c = vec3(0.006, 0.009, 0.018);
+          vec3 c = uBarrier + team * uStandTeam;
           // LED ribbon with moving chevrons.
           float y = (vPos.y - 5.6) / 1.5;
           if (y > 0.0 && y < 1.0) {
@@ -353,9 +366,9 @@ export class ArenaView {
             float chevron = smoothstep(0.0, 0.06, v) - smoothstep(0.34, 0.40, v);
             vec2 cell = abs(fract(vPos.y * vec2(5.0) + vec2(vUv.x * 5.0, 0.0)) - 0.5);
             float led = smoothstep(0.5, 0.25, max(cell.x, cell.y));
-            c += team * (0.12 + chevron * 1.35) * (0.45 + 0.55 * led) * (1.0 + uExcite);
+            c = shine(c, team * (0.12 + chevron * 1.35) * (0.45 + 0.55 * led) * (1.0 + uExcite));
           }
-          c += team * line(vPos.y - 5.4, 0.05) * 1.6 + team * line(vPos.y - 7.3, 0.05) * 1.6;
+          c = shine(c, team * line(vPos.y - 5.4, 0.05) * 1.6 + team * line(vPos.y - 7.3, 0.05) * 1.6);
           c += team * 0.05 * smoothstep(5.0, 0.0, vPos.y);
           gl_FragColor = vec4(c + uFlash * 0.02, 1.0);
         }`,
@@ -369,13 +382,16 @@ export class ArenaView {
     sweep(seats, this.material({
       side: THREE.DoubleSide,
       fragment: /* glsl */ `
+        uniform vec3 uSeats; uniform float uStandTeam; uniform float uSun;
         void main() {
           vec3 team = teamAt(vPos.z);
           float aisle = gridLine(vUv.x, 14.0, 0.35);
-          vec3 c = vec3(0.007, 0.010, 0.020) + team * 0.012;
-          c += team * aisle * 0.16;
+          vec3 c = uSeats + team * (0.012 + uStandTeam);
+          c = shine(c, team * aisle * 0.16);
+          // The roof keeps the sun off the upper rows.
+          c *= 1.0 - uSun * 0.5 * smoothstep(17.0, 25.0, vPos.y);
           float tier = line(vPos.y - 17.9, 0.13);
-          c += team * tier * 1.8 * (0.8 + 0.2 * sin(uTime * 2.0 + vUv.x * 0.2));
+          c = shine(c, team * tier * 1.8 * (0.8 + 0.2 * sin(uTime * 2.0 + vUv.x * 0.2)));
           gl_FragColor = vec4(c + uFlash * 0.03, 1.0);
         }`,
     }));
@@ -384,13 +400,14 @@ export class ArenaView {
     sweep([[25, 31], [13, 35.5], [12.4, 34.9]], this.material({
       side: THREE.DoubleSide,
       fragment: /* glsl */ `
+        uniform vec3 uRoof; uniform float uLamps;
         void main() {
           vec3 team = teamAt(vPos.z);
           float rib = gridLine(vUv.x, 5.0, 0.10);
           float edge = smoothstep(0.42, 0.52, vUv.y);
-          vec3 c = vec3(0.008, 0.011, 0.022) + team * rib * 0.35;
+          vec3 c = shine(uRoof, team * rib * 0.35);
           float lamp = smoothstep(0.2, 0.0, abs(fract(vUv.x / 5.0) - 0.5) - 0.28);
-          c += mix(vec3(0.85, 0.93, 1.0), team, 0.35) * edge * lamp * (2.4 + 3.0 * uExcite);
+          c += mix(vec3(0.85, 0.93, 1.0), team, 0.35) * edge * lamp * uLamps * (2.4 + 3.0 * uExcite);
           gl_FragColor = vec4(c + uFlash * edge, 1.0);
         }`,
     }));
@@ -416,14 +433,14 @@ export class ArenaView {
       fragment: '',
     });
     material.fragmentShader = `${GLSL}
-      uniform float uExcite; uniform vec3 uFlash;
+      uniform float uExcite; uniform vec3 uFlash; uniform float uCrowd; uniform float uLamps; uniform float uSun;
       varying vec3 vPos; varying vec3 vTint; varying float vShade; varying float vPhase;
       void main() {
         vec3 team = teamAt(vPos.z);
         vec3 shirt = mix(team * 0.55, vec3(0.32, 0.34, 0.42) * vTint, step(0.72, vTint.x));
-        vec3 c = shirt * (0.10 + 0.20 * vTint.y) * vShade;
+        vec3 c = uCrowd * shirt * (0.10 + 0.20 * vTint.y) * vShade * (1.0 - uSun * 0.5 * smoothstep(17.0, 25.0, vPos.y));
         // Glow sticks and camera flashes.
-        c += team * step(0.93, vTint.z) * smoothstep(0.75, 1.0, vShade) * 2.2;
+        c += team * step(0.93, vTint.z) * smoothstep(0.75, 1.0, vShade) * 2.2 * uLamps;
         float t = uTime * 0.7 + vPhase * 60.0;
         float flash = step(0.996 - uExcite * 0.02, hash(vec2(floor(t * 3.0), vPhase * 97.0)));
         c += vec3(1.0, 0.97, 0.9) * flash * 3.0 * smoothstep(0.9, 1.0, vShade);
@@ -472,11 +489,12 @@ export class ArenaView {
     const material = this.material({
       additive: true, side: THREE.DoubleSide,
       fragment: /* glsl */ `
+        uniform float uBeams;
         void main() {
           float fall = pow(clamp(1.0 - vUv.y, 0.0, 1.0), 1.8); // multisampling can push the value past its ends
           vec3 team = teamAt(vPos.z);
           vec3 c = mix(vec3(0.6, 0.75, 1.0), team, 0.55) * fall * (0.030 + 0.09 * uExcite);
-          gl_FragColor = vec4(c + uFlash * fall * 0.06, 1.0);
+          gl_FragColor = vec4(uBeams * (c + uFlash * fall * 0.06), 1.0);
         }`,
     });
     // The cone's tip is at the lamp; v runs from 0 at the tip to 1 at the far end.
@@ -496,16 +514,27 @@ export class ArenaView {
     const mesh = new THREE.Mesh(new THREE.SphereGeometry(400, 32, 16), this.material({
       side: THREE.BackSide,
       fragment: /* glsl */ `
+        uniform vec3 uSkyLow; uniform vec3 uSkyHigh; uniform float uSkyCurve;
+        uniform float uStars; uniform float uVeil; uniform float uClouds; uniform float uSun;
         void main() {
           vec3 d = normalize(vPos);
           float h = clamp(d.y, 0.0, 1.0);
-          vec3 c = mix(vec3(0.050, 0.020, 0.095), vec3(0.004, 0.006, 0.020), pow(h, 0.45));
+          vec3 c = mix(uSkyLow, uSkyHigh, pow(h, uSkyCurve));
           float a = atan(d.z, d.x);
           float veil = noise(vec2(a * 3.0 + uTime * 0.02, h * 5.0)) * noise(vec2(a * 7.0 - uTime * 0.03, h * 2.0));
-          c += mix(uBlue, vec3(0.5, 0.15, 0.9), noise(vec2(a * 2.0, 3.0))) * veil * 0.10 * smoothstep(0.1, 0.4, h) * (1.0 - smoothstep(0.55, 0.9, h));
+          c += mix(uBlue, vec3(0.5, 0.15, 0.9), noise(vec2(a * 2.0, 3.0))) * veil * uVeil * 0.10 * smoothstep(0.1, 0.4, h) * (1.0 - smoothstep(0.55, 0.9, h));
           vec2 s = vec2(a * 90.0, d.y * 150.0);
           float star = (1.0 - smoothstep(0.75, 0.93, h)) * step(0.9965, hash(floor(s))) * smoothstep(0.5, 0.1, length(fract(s) - 0.5));
-          c += star * (0.5 + 0.5 * sin(uTime * 2.0 + hash(floor(s)) * 100.0)) * 0.9;
+          c += uStars * star * (0.5 + 0.5 * sin(uTime * 2.0 + hash(floor(s)) * 100.0)) * 0.9;
+          if (uSun > 0.0) c += vec3(0.30, 0.26, 0.18) * uSun * pow(max(0.0, dot(d, normalize(vec3(-30.0, 40.0, -40.0)))), 24.0);
+          if (uClouds > 0.0) {
+            // A flat layer high above, drifting slowly.
+            vec2 q = d.xz / (h + 0.22) * 1.5 + vec2(uTime * 0.006, uTime * 0.003);
+            float thick = noise(q) * 0.5 + noise(q * 2.1 + 7.0) * 0.26 + noise(q * 4.6 + 3.0) * 0.15 + noise(q * 9.5) * 0.09;
+            float cloud = smoothstep(0.50, 0.74, thick);
+            vec3 puff = mix(vec3(0.70, 0.73, 0.77), vec3(0.50, 0.55, 0.63), smoothstep(0.62, 0.85, thick));
+            c = mix(c, puff, uClouds * cloud * smoothstep(0.02, 0.22, h) * 0.85);
+          }
           gl_FragColor = vec4(c, 1.0);
         }`,
     }));
@@ -521,7 +550,7 @@ export class ArenaView {
       const level = new THREE.InstancedBufferAttribute(new Float32Array(list.length).fill(1), 1);
       g.setAttribute('aLevel', level);
       const mesh = new THREE.InstancedMesh(g, this.material({
-        additive: true,
+        glowing: true,
         vertex: /* glsl */ `
           attribute float aLevel;
           varying vec2 vUv; varying float vLevel;
@@ -531,7 +560,7 @@ export class ArenaView {
           }`,
         fragment: '',
       }), list.length);
-      (mesh.material as THREE.ShaderMaterial).fragmentShader = `${GLSL}
+      (mesh.material as THREE.ShaderMaterial).fragmentShader = `${GLSL}${GLOW}
         varying vec2 vUv; varying float vLevel;
         void main() {
           float r = length(vUv) * 1.3;
@@ -543,7 +572,8 @@ export class ArenaView {
           vec3 gold = vec3(1.0, 0.55, 0.10);
           vec3 on = gold * (ring * 1.7 + inner * 1.5 + core * (1.5 + 0.35 * sin(uTime * 4.0)) + halo * 0.25);
           vec3 off = vec3(0.10, 0.12, 0.18) * (ring + inner * 0.4);
-          gl_FragColor = vec4(mix(off, on, vLevel), 1.0);
+          // A dark disc below it makes the plate stand out from bright ground.
+          gl_FragColor = vec4(mix(off, on, vLevel), uCover * 0.72 * (1.0 - smoothstep(1.0, 1.1, r)));
         }`;
       const m = new THREE.Matrix4();
       list.forEach((p, i) => mesh.setMatrixAt(i, m.makeTranslation(p.x, 0.02, p.z)));

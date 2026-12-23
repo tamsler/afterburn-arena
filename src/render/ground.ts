@@ -8,6 +8,7 @@ import { FLOOR, type Soil } from '../turf';
 import { TIRE } from './car/wheel';
 import { GLSL } from './palette';
 import { ParticleBuffer } from './particles';
+import { soil } from './theme';
 
 /** What tires do to the floor: marks of torn turf, dust, and flying clods and grass. Only for drawing. */
 
@@ -20,9 +21,6 @@ const SLIP = { from: 3, full: 11 };
 const MARK_LIFE = 80;
 /** The length over which a tire touches the ground. */
 const PATCH = 0.15;
-const SOIL = new THREE.Color(0.17, 0.125, 0.09);
-const CLOD = new THREE.Color(0.085, 0.058, 0.04);
-const GRASS = new THREE.Color(0.05, 0.15, 0.06);
 /** Seconds for which a hard landing presses the tires into the turf. */
 const PRESS = 0.16;
 /** From how far away a boost flame still blows soil off the floor. */
@@ -63,13 +61,14 @@ export function contacts(c: CarFrame, frontSpeed: number, rearSpeed: number): (C
 const LIT = /* glsl */ `
   uniform vec4 uGlowPos[${MAX_GLOWS}];
   uniform vec3 uGlowColor[${MAX_GLOWS}];
+  uniform float uPool;
   vec3 glowAt(vec3 p) {
     vec3 sum = vec3(0.0);
     for (int i = 0; i < ${MAX_GLOWS}; i++) {
       float d = distance(p, uGlowPos[i].xyz) / uGlowPos[i].w;
       sum += uGlowColor[i] / (1.0 + 7.0 * d * d) * (1.0 - smoothstep(0.2, 1.6, d));
     }
-    return sum;
+    return sum * uPool;
   }`;
 
 const probe = surface();
@@ -148,7 +147,7 @@ export class Marks {
           gl_Position = projectionMatrix * viewMatrix * vec4(vPos, 1.0);
         }`,
       fragmentShader: `${GLSL}${LIT}
-        uniform vec4 uShade[5];
+        uniform vec4 uShade[5]; uniform vec3 uMark;
         varying vec3 vPos; varying vec2 vAt; varying float vTear; varying float vSmear; varying vec3 vView; varying float vKind; varying float vAge;
         void main() {
           // Details smaller than a pixel would flicker, so they give way to their average with distance.
@@ -161,7 +160,7 @@ export class Marks {
           float tread = mix(1.0, mix(0.68, block, close), 1.0 - vSmear);
           float a = edge * vTear * (0.6 + 0.4 * patchy) * (0.6 + 0.4 * tread);
           a *= smoothstep(0.1, 0.45, n + vTear * 0.5);
-          vec3 soil = vec3(0.085, 0.054, 0.034) * (0.45 + 1.1 * n) * (0.7 + 0.45 * tread);
+          vec3 soil = uMark * (0.45 + 1.1 * n) * (0.7 + 0.45 * tread);
           vec3 embers = vec3(0.0);
           if (vKind > 1.5) {
             // Burnt black in the middle, with torn soil around it that was thrown out in rays.
@@ -171,7 +170,7 @@ export class Marks {
             float blot = noise(vPos.xz * 1.7) * 0.6 + patchy * 0.4;
             a = (1.0 - smoothstep(reach * 0.45, reach, r + (n - 0.5) * 0.22 + (blot - 0.5) * 0.25)) * vTear * (0.75 + 0.25 * n);
             float burnt = 1.0 - smoothstep(0.18, 0.52, r / reach + (blot - 0.5) * 0.5);
-            soil = mix(vec3(0.085, 0.054, 0.034) * (0.45 + 1.1 * n), vec3(0.007, 0.006, 0.006) * (0.4 + 1.2 * n), burnt);
+            soil = mix(uMark * (0.45 + 1.1 * n), vec3(0.007, 0.006, 0.006) * (0.4 + 1.2 * n), burnt);
             embers = vec3(1.6, 0.34, 0.05) * exp(-vAge * 0.9) * burnt * smoothstep(0.5, 0.75, noise(vPos.xz * 31.0)) * smoothstep(0.35, 0.7, noise(vPos.xz * 5.0));
           }
           for (int i = 0; i < 5; i++) {
@@ -436,13 +435,13 @@ export class Ground {
 
   private puff(x: number, z: number, vx: number, vy: number, vz: number, thick: number, size = 1): void {
     this.dust.emit(x + rand(-0.08, 0.08), 0.06, z + rand(-0.08, 0.08), vx + rand(-0.4, 0.4), vy, vz + rand(-0.4, 0.4),
-      { color: tint.copy(SOIL).multiplyScalar(rand(0.8, 1.15)), life: rand(0.9, 2.1), size: rand(0.16, 0.3) * size, drag: 2.2, gravity: rand(0.18, 0.4) * thick, streak: rand(1.8, 3.4) });
+      { color: tint.copy(soil.dust).multiplyScalar(rand(0.8, 1.15)), life: rand(0.9, 2.1), size: rand(0.16, 0.3) * size, drag: 2.2, gravity: rand(0.18, 0.4) * thick, streak: rand(1.8, 3.4) });
   }
 
   private clod(x: number, z: number, vx: number, vy: number, vz: number, size = 1): void {
     const grass = Math.random() < 0.3;
     this.clods.emit(x + rand(-0.06, 0.06), 0.03, z + rand(-0.06, 0.06), vx + rand(-0.9, 0.9), vy, vz + rand(-0.9, 0.9),
-      { color: tint.copy(grass ? GRASS : CLOD).multiplyScalar(rand(0.6, 1.25)), life: rand(2, 4.5), size: (grass ? rand(0.018, 0.032) : rand(0.007, 0.023)) * size, drag: rand(-16, 16), gravity: 9.8, streak: grass ? 1 : 0 });
+      { color: tint.copy(grass ? soil.blade : soil.clod).multiplyScalar(rand(0.6, 1.25)), life: rand(2, 4.5), size: (grass ? rand(0.018, 0.032) : rand(0.007, 0.023)) * size, drag: rand(-16, 16), gravity: 9.8, streak: grass ? 1 : 0 });
   }
 
   /** Something strikes the floor here, with a power from 0 to 1. Dust rolls outward, and clods fly up. */
@@ -502,6 +501,11 @@ export class Ground {
   settle(): void {
     this.marks.cut();
     this.landed.length = this.soil.length = 0;
+    this.sweep();
+  }
+
+  /** Remove loose dust and clods, which keep the color of the ground they came from. */
+  sweep(): void {
     this.dust.clear();
     this.clods.clear();
   }

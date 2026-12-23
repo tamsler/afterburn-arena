@@ -16,14 +16,14 @@ import type { CameraPose } from './camera';
 import { CarView } from './car';
 import { Effects, type EffectResult } from './effects';
 import { TEAM_COLOR } from './palette';
+import { applyTheme, THEMES, type Theme } from './theme';
+import type { ArenaId } from '../arenas';
 
 const QUALITY = {
   low: { pixels: 1, samples: 0, crowd: 1400, particles: 3000, bloom: 0.5, ground: { marks: 1500, dust: 200, clods: 250, rate: 0.35 } },
   medium: { pixels: 1.25, samples: 2, crowd: 4000, particles: 7000, bloom: 0.75, ground: { marks: 4000, dust: 500, clods: 800, rate: 0.7 } },
   high: { pixels: 1.75, samples: 4, crowd: 8000, particles: 12000, bloom: 1, ground: { marks: 8000, dust: 900, clods: 1600, rate: 1 } },
 } as const;
-
-const BLOOM = 0.62;
 
 /** Color fringing, speed blur, vignette and the flash after a goal. Runs before tone mapping. */
 const LENS = {
@@ -33,10 +33,11 @@ const LENS = {
     uSpeed: { value: 0 },
     uFlash: { value: new THREE.Color(0, 0, 0) },
     uGrey: { value: 0 },
+    uVignette: { value: 0 },
   },
   vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform float uPulse; uniform float uSpeed; uniform vec3 uFlash; uniform float uGrey;
+    uniform sampler2D tDiffuse; uniform float uPulse; uniform float uSpeed; uniform vec3 uFlash; uniform float uGrey; uniform float uVignette;
     varying vec2 vUv;
     void main() {
       vec2 d = vUv - 0.5;
@@ -53,7 +54,7 @@ const LENS = {
         c.b += texture2D(tDiffuse, p - d * fringe).b;
       }
       c /= float(N);
-      c *= 1.0 - smoothstep(0.18, 0.62, r2) * 0.75;
+      c *= 1.0 - smoothstep(0.18, 0.62, r2) * uVignette;
       c = mix(c, vec3(dot(c, vec3(0.3, 0.6, 0.1))), uGrey * 0.55);
       c += uFlash * (0.35 + r2);
       gl_FragColor = vec4(c, 1.0);
@@ -79,20 +80,23 @@ export class World {
   private looks: Look[] = [];
   private pulse = 0;
   private readonly flash = new THREE.Color(0, 0, 0);
+  private theme: Theme;
+  /** What paint reflects in each arena. All are made at the start, because making one takes a moment. */
+  private readonly rooms: Record<ArenaId, THREE.Texture>;
+  private readonly hemisphere = new THREE.HemisphereLight();
+  private readonly lamps = [[-30, -40], [30, 40]].map(([x, z]) => {
+    const l = new THREE.DirectionalLight();
+    l.position.set(x, 40, z);
+    return l;
+  });
 
-  constructor(canvas: HTMLCanvasElement, private quality: Quality) {
+  constructor(canvas: HTMLCanvasElement, private quality: Quality, arena: ArenaId = 'neon') {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
     this.scene.background = new THREE.Color(0x02030a);
-    this.scene.environment = this.reflections();
-    this.scene.environmentIntensity = 0.75;
-    this.scene.add(new THREE.HemisphereLight(0x9db8ff, 0x1a1030, 0.45));
-    for (const [x, z, color] of [[-30, -40, 0x8fc4ff], [30, 40, 0xffb98f]]) {
-      const l = new THREE.DirectionalLight(color, 1.2);
-      l.position.set(x, 40, z);
-      this.scene.add(l);
-    }
+    this.rooms = this.reflections();
+    this.scene.add(this.hemisphere, ...this.lamps);
+    this.theme = this.light(arena);
     this.arena = new ArenaView({ crowd: QUALITY[quality].crowd });
     this.scene.add(this.arena.group, this.ball.group);
     this.buildComposer();
@@ -106,10 +110,39 @@ export class World {
       .addEventListener('change', () => { this.resize(); this.watchDisplay(); }, { once: true });
   }
 
+  /** Give shaders, lights and reflections the look of an arena. */
+  private light(id: ArenaId): Theme {
+    const t = applyTheme(id);
+    this.renderer.toneMappingExposure = t.exposure;
+    this.scene.environment = this.rooms[id];
+    this.scene.environmentIntensity = t.reflect;
+    this.hemisphere.color.set(t.hemisphere.sky);
+    this.hemisphere.groundColor.set(t.hemisphere.ground);
+    this.hemisphere.intensity = t.hemisphere.power;
+    this.lamps.forEach((l, i) => { l.color.set(t.lights[i]); l.intensity = t.lightPower; });
+    return t;
+  }
+
+  /** Show another arena. Only numbers change, so this can be done at any time, also in a paused match. */
+  setArena(id: ArenaId): void {
+    if (THEMES[id] === this.theme) return;
+    this.theme = this.light(id);
+    this.bloom.threshold = this.theme.bloomFrom;
+    this.lens.uniforms.uVignette.value = this.theme.vignette;
+    this.effects?.sweep();
+  }
+
   /** A small lit room, blurred into an environment map, gives paint and glass something to reflect. */
-  private reflections(): THREE.Texture {
+  private reflections(): Record<ArenaId, THREE.Texture> {
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const maps = Object.fromEntries(Object.entries(THEMES).map(([id, t]) => [id, pmrem.fromScene(this.room(t), 0.03).texture]));
+    pmrem.dispose();
+    return maps as unknown as Record<ArenaId, THREE.Texture>;
+  }
+
+  private room({ room: { walls, floor, lamps } }: Theme): THREE.Scene {
     const room = new THREE.Scene();
-    room.background = new THREE.Color(0x05070f);
+    room.background = new THREE.Color(...walls);
     const panel = (color: THREE.Color, w: number, h: number, x: number, y: number, z: number) => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }));
       m.position.set(x, y, z);
@@ -119,14 +152,12 @@ export class World {
     for (let i = 0; i < 10; i++) {
       const a = (i / 10) * Math.PI * 2;
       const team = TEAM_COLOR[Math.cos(a) < 0 ? 0 : 1];
-      panel(new THREE.Color(4, 4.4, 5), 2.2, 0.5, Math.sin(a) * 9, 6.5, Math.cos(a) * 9);
+      panel(new THREE.Color(4, 4.4, 5).multiplyScalar(lamps), 2.2, 0.5, Math.sin(a) * 9, 6.5, Math.cos(a) * 9);
       panel(team.clone().multiplyScalar(2.6), 3.2, 0.35, Math.sin(a) * 10, 1.6, Math.cos(a) * 10);
     }
     panel(new THREE.Color(1.6, 1.8, 2.4), 7, 7, 0, 10, 0);
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const map = pmrem.fromScene(room, 0.03).texture;
-    pmrem.dispose();
-    return map;
+    if (floor) panel(new THREE.Color(...floor), 60, 60, 0, -3, 0);
+    return room;
   }
 
   private buildComposer(): void {
@@ -136,9 +167,10 @@ export class World {
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: q.samples });
     this.composer = new EffectComposer(this.renderer, target);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), BLOOM, 0.55, 0.72);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), this.theme.bloom, 0.55, this.theme.bloomFrom);
     this.composer.addPass(this.bloom);
     this.lens = new ShaderPass(LENS);
+    this.lens.uniforms.uVignette.value = this.theme.vignette;
     this.composer.addPass(this.lens);
     this.composer.addPass(new OutputPass());
     this.resize();
@@ -246,7 +278,7 @@ export class World {
     const u = this.lens.uniforms;
     u.uPulse.value = this.pulse;
     // An explosion is bright enough by itself. With full bloom, one close to the camera whites out the view.
-    this.bloom.strength = BLOOM * (1 - 0.8 * Math.min(1, this.pulse));
+    this.bloom.strength = this.theme.bloom * (1 - 0.8 * Math.min(1, this.pulse));
     u.uSpeed.value += (speed - u.uSpeed.value) * (1 - Math.exp(-dt * 6));
     u.uGrey.value += (grey - u.uGrey.value) * (1 - Math.exp(-dt * 6));
     u.uFlash.value.copy(this.flash);

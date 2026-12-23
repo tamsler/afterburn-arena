@@ -10,6 +10,7 @@ import { EXPLODE, type BlastKit, type BurstOptions } from './blasts';
 import type { CarView } from './car';
 import { onTurf, FLOOR, type Soil } from '../turf';
 import { flameOnFloor, Ground, type GroundLimits } from './ground';
+import { GLOW, GLOWING, theme } from './theme';
 import { TEAM_COLOR, WHITE } from './palette';
 import { Particles, Ribbon } from './particles';
 
@@ -111,6 +112,9 @@ export class Effects {
   /** Remove the marks of tires, for a new match. */
   cleanFloor(): void { this.ground.marks.clear(); }
 
+  /** The arena has changed, so loose dust would have the wrong color. */
+  sweep(): void { this.ground.sweep(); }
+
   /** Take over the marks of the effects that these replace. */
   keepFloor(from: Effects): void { this.ground.marks.adopt(from.ground.marks); }
 
@@ -156,18 +160,17 @@ export class Effects {
     const mesh = new THREE.Mesh(
       ring ? new THREE.PlaneGeometry(2, 2) : new THREE.IcosahedronGeometry(1, 5),
       new THREE.ShaderMaterial({
-        uniforms: { uColor: { value: new THREE.Color() }, uT: { value: 0 } },
-        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+        uniforms: { uColor: { value: new THREE.Color() }, uT: { value: 0 }, uCover: theme.uCover }, ...GLOWING, side: THREE.DoubleSide,
         vertexShader: `varying vec2 vUv; varying vec3 vN; varying vec3 vV;
           void main() { vUv = uv * 2.0 - 1.0; vec4 v = modelViewMatrix * vec4(position, 1.0); vV = -v.xyz; vN = normalMatrix * normal; gl_Position = projectionMatrix * v; }`,
         fragmentShader: ring
-          ? `uniform vec3 uColor; uniform float uT; varying vec2 vUv;
+          ? `${GLOW} uniform vec3 uColor; uniform float uT; varying vec2 vUv;
              void main() { float r = length(vUv); float w = 0.10 + 0.25 * (1.0 - uT);
                float a = smoothstep(1.0 - w, 0.97, r) * (1.0 - smoothstep(0.97, 1.0, r));
-               gl_FragColor = vec4(uColor * a * pow(1.0 - uT, 1.6), 1.0); }`
-          : `uniform vec3 uColor; uniform float uT; varying vec3 vN; varying vec3 vV;
+               gl_FragColor = sheer(uColor * a * pow(1.0 - uT, 1.6)); }`
+          : `${GLOW} uniform vec3 uColor; uniform float uT; varying vec3 vN; varying vec3 vV;
              void main() { float f = clamp(1.0 - abs(dot(normalize(vN), normalize(vV))), 0.0, 1.0);
-               gl_FragColor = vec4(uColor * (pow(f, 3.0) + 0.06 * (1.0 - uT)) * pow(1.0 - uT, 2.0), 1.0); }`,
+               gl_FragColor = sheer(uColor * (pow(f, 3.0) + 0.06 * (1.0 - uT)) * pow(1.0 - uT, 2.0)); }`,
       }),
     );
     mesh.renderOrder = 5;

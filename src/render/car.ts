@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLOW, GLOWING, theme } from './theme';
 import { CAR } from '../sim/constants';
 import type { CarFrame } from '../replay/frame';
 import type { Team } from '../sim/types';
@@ -71,10 +72,9 @@ export class CarView {
     }
 
     this.glow = new THREE.ShaderMaterial({
-      uniforms: { uColor: { value: color }, uPower: { value: 1 } },
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      uniforms: { uColor: { value: color }, uPower: { value: 1 }, uCover: theme.uCover }, ...GLOWING, side: THREE.DoubleSide,
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: 'uniform vec3 uColor; uniform float uPower; varying vec2 vUv; void main() { float d = length(vUv); gl_FragColor = vec4(uColor * pow(max(0.0, 1.0 - d), 2.0) * uPower, 1.0); }',
+      fragmentShader: `${GLOW} uniform vec3 uColor; uniform float uPower; varying vec2 vUv; void main() { float d = length(vUv); gl_FragColor = glowing(uColor * pow(max(0.0, 1.0 - d), 2.0) * uPower); }`,
     });
     this.under = mesh(PLANE, this.glow, this.group);
 

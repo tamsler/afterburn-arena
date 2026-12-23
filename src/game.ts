@@ -65,7 +65,7 @@ export class Game {
   private readonly menu: Menu;
 
   constructor(canvas: HTMLCanvasElement, hud: HTMLElement, menu: HTMLElement, readonly settings: Settings) {
-    this.world = new World(canvas, settings.quality);
+    this.world = new World(canvas, settings.quality, settings.arena);
     this.sound = new Sound(settings);
     this.hud = new Hud(hud, this.bindings);
     this.menu = new Menu(menu, settings, this.bests, this.bindings, {
@@ -76,7 +76,7 @@ export class Game {
       resume: () => this.resume(),
       restart: () => { if (this.practice instanceof Training) this.startPractice(this.practice.pack.id); else this.start(); },
       quit: () => this.toMenu(),
-      change: (s, key) => { saveSettings(s); this.world.setQuality(s.quality); this.sound.changed(key); this.setFreeBoost(); this.changeLook(key); },
+      change: (s, key) => { saveSettings(s); this.world.setQuality(s.quality); this.world.setArena(s.arena); this.sound.changed(key); this.setFreeBoost(); this.changeLook(key); },
       screen: (name) => { if (name === 'car') this.openPreview(); else this.closePreview(); },
       focus: (key) => this.preview?.focus(key),
       sound: (name) => this.sound.menu(name),

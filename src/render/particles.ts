@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GLOW, GLOWING, theme } from './theme';
 
 export interface ParticleOptions {
   color: THREE.Color;
@@ -86,7 +87,7 @@ export class ParticleBuffer {
 export class Particles extends ParticleBuffer {
   constructor(capacity: number) {
     super(capacity, new THREE.PlaneGeometry(2, 2), (time) => new THREE.ShaderMaterial({
-      uniforms: { uTime: time }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      uniforms: { uTime: time, uCover: theme.uCover }, ...GLOWING,
       vertexShader: /* glsl */ `
         uniform float uTime;
         attribute vec4 aStart; attribute vec4 aVelocity; attribute vec3 aColor; attribute vec4 aParams;
@@ -111,12 +112,12 @@ export class Particles extends ParticleBuffer {
           vColor = aColor * pow(1.0 - t, 1.4);
           gl_Position = projectionMatrix * view;
         }`,
-      fragmentShader: /* glsl */ `
+      fragmentShader: /* glsl */ `${GLOW}
         varying vec2 vUv; varying vec3 vColor; varying float vStreak;
         void main() {
           float d = 1.0 - length(vUv);
           if (d <= 0.0) discard;
-          gl_FragColor = vec4(vColor * (d * d + pow(d, 6.0) * 1.5), 1.0);
+          gl_FragColor = glowing(vColor * (d * d + pow(d, 6.0) * 1.5));
         }`,
     }));
     this.mesh.renderOrder = 6;
@@ -141,14 +142,13 @@ export class Ribbon {
     for (let i = 0; i < max - 1; i++) index.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 2, i * 2 + 1, i * 2 + 3);
     g.setIndex(index);
     this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
-      uniforms: { uColor: { value: color } },
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      uniforms: { uColor: { value: color }, uCover: theme.uCover }, ...GLOWING, side: THREE.DoubleSide,
       vertexShader: 'attribute vec2 aFade; varying vec2 vFade; void main() { vFade = aFade; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `uniform vec3 uColor; varying vec2 vFade;
+      fragmentShader: `${GLOW} uniform vec3 uColor; varying vec2 vFade;
         void main() {
           float edge = clamp(1.0 - abs(vFade.y), 0.0, 1.0);
           float glow = edge * edge + 1.4 * pow(edge, 8.0);
-          gl_FragColor = vec4(mix(uColor, vec3(1.0), 0.35 * pow(edge, 6.0)) * glow * max(vFade.x, 0.0) * 0.55, 1.0);
+          gl_FragColor = glowing(mix(uColor, vec3(1.0), 0.35 * pow(edge, 6.0)) * glow * max(vFade.x, 0.0) * 0.55);
         }`,
     }));
     this.mesh.frustumCulled = false;

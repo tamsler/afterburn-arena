@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { BALL } from '../sim/constants';
 import type { Frame } from '../replay/frame';
 import { TEAM_COLOR, WHITE } from './palette';
+import { GLOW, GLOWING, theme } from './theme';
 
 /** Seam pattern: panel centers are the corners and face centers of an icosahedron. */
 function panelCenters(): THREE.Vector3[] {
@@ -21,7 +22,7 @@ export class BallView {
   private readonly mesh: THREE.Mesh;
   private readonly marker: THREE.Mesh;
   private readonly uniforms = { uGlow: { value: new THREE.Color(0.6, 0.8, 1) }, uHeat: { value: 0 } };
-  private readonly markerUniforms = { uColor: { value: new THREE.Color() }, uHeight: { value: 0 }, uTime: { value: 0 } };
+  private readonly markerUniforms = { uColor: { value: new THREE.Color() }, uHeight: { value: 0 }, uTime: { value: 0 }, uCover: theme.uCover };
   private readonly glow = new THREE.Color(0.7, 0.85, 1);
   private readonly light = new THREE.PointLight(0xffffff, 0, 14, 1.8);
 
@@ -58,9 +59,9 @@ export class BallView {
     this.marker = new THREE.Mesh(
       new THREE.PlaneGeometry(6, 6).rotateX(-Math.PI / 2),
       new THREE.ShaderMaterial({
-        uniforms: this.markerUniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        uniforms: this.markerUniforms, ...GLOWING,
         vertexShader: `varying vec2 vUv; void main() { vUv = (uv - 0.5) * 6.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-        fragmentShader: `
+        fragmentShader: `${GLOW}
           uniform vec3 uColor; uniform float uHeight; uniform float uTime; varying vec2 vUv;
           float ring(float r, float at, float w) { float a = fwidth(r); return 1.0 - smoothstep(w, w + a, abs(r - at)); }
           void main() {
@@ -70,7 +71,10 @@ export class BallView {
             float a = atan(vUv.y, vUv.x) + uTime * 1.2;
             float dash = smoothstep(-0.1, 0.1, sin(a * 4.0) + 0.5);
             float c = ring(r, outer, 0.05) * dash + ring(r, 0.18, 0.05) + (1.0 - smoothstep(0.0, outer, r)) * 0.18;
-            gl_FragColor = vec4(uColor * c * air * 1.7, 1.0);
+            // A dark disc below it makes the marker stand out from bright ground.
+            float disc = uCover * (1.0 - smoothstep(outer, outer + 0.18, r)) * 0.62 * air;
+            vec4 lit = glowing(uColor * c * air * 1.7);
+            gl_FragColor = vec4(lit.rgb, max(lit.a, disc));
           }`,
       }),
     );

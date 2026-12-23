@@ -2,15 +2,15 @@
 
 ## 1. Colors and light become data
 
-- [ ] 1.1 Add the list of arenas and the theme table, move today's colors, light, exposure and bloom into it, and verify with screenshots from fixed angles that Neon looks the same as in the published version
-- [ ] 1.2 Add the setting and its row, and verify with tests that it is saved, that an unknown value falls back to Neon, that it applies at once in the menu and in a paused match, and that all rows fit at 1280×720
+- [x] 1.1 Add the list of arenas and the theme table, move today's colors, light, exposure and bloom into it, and verify with screenshots from fixed angles that Neon looks the same as in the published version
+- [x] 1.2 Add the setting and its row, and verify with tests that it is saved, that an unknown value falls back to Neon, that it applies at once in the menu and in a paused match, and that all rows fit at 1280×720
 
 ## 2. Daylight
 
-- [ ] 2.1 Build Daylight with turf, sky, clouds, stands, glass, light and reflections
-- [ ] 2.2 Give nets, pads, ball marker and, where needed, trails a dark backing, and verify with screenshots that they are clear in Daylight and unchanged in Neon
-- [ ] 2.3 Match tracks, dust, clods and scorched patches to the ground, and verify them with screenshots up close and from the usual camera
-- [ ] 2.4 Make the match display and the menus readable over bright scenes, and verify it with screenshots of every screen
+- [x] 2.1 Build Daylight with turf, sky, clouds, stands, glass, light and reflections
+- [x] 2.2 Give nets, pads, ball marker and, where needed, trails a dark backing, and verify with screenshots that they are clear in Daylight and unchanged in Neon
+- [x] 2.3 Match tracks, dust, clods and scorched patches to the ground, and verify them with screenshots up close and from the usual camera
+- [x] 2.4 Make the match display and the menus readable over bright scenes, and verify it with screenshots of every screen
 
 ## 3. First verdict
 
