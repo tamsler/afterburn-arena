@@ -50,10 +50,10 @@ The game SHALL release all held inputs and pause the match when its tab or windo
 - **THEN** the match is paused, and on return the car is not driving by itself
 
 ### Requirement: Practice controls
-Free play and training SHALL have two controls of their own on keyboard and gamepad, and these SHALL do nothing during a match. On the keyboard they SHALL be reachable without moving the hand from the steering keys.
+Free play and training SHALL have two controls of their own on keyboard and gamepad, and these SHALL do nothing during a match. By default they SHALL be R and F on the keyboard, reachable without moving the hand from the steering keys, and D-pad down and up on the gamepad.
 
 #### Scenario: Free play
-- **WHEN** the player presses R or the gamepad's D-pad down, or F or D-pad up
+- **WHEN** the player presses R or the gamepad's D-pad down, or F or D-pad up, with default controls
 - **THEN** the first resets ball and car, and the second brings the ball
 
 #### Scenario: Training
