@@ -22,7 +22,7 @@
 - [x] 4.2 Run all unit tests, and all browser tests in Chrome, Firefox and WebKit, and verify that `src/sim`, `src/bots` and `src/practice` are unchanged and that the first slide causes no pause
 - [x] 4.3 Compare frame time with the published version in a 2v2 match with a full buffer of marks, at every quality level
 - [x] 4.4 Have a different model review the changes against the specs, and verify each finding is fixed or explained
-- [ ] 4.5 Have the user play a full match
+- [x] 4.5 Have the user play a full match
 
 ## Workflow follow-up
 
