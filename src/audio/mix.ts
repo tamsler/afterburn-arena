@@ -51,7 +51,7 @@ export const clockTicks = (before: number, now: number): boolean =>
 export type SoundName =
   | 'jump' | 'jump2' | 'dodge' | 'land' | 'landGlass' | 'bump' | 'padSmall' | 'padLarge' | 'demo' | 'respawn' | 'supersonic'
   | 'hit' | 'bounce' | 'bounceGlass' | 'soil' | 'count' | 'go' | 'explosion' | 'horn' | 'overtime' | 'tick' | 'win' | 'loss'
-  | 'made' | 'missed' | 'menuMove' | 'menuChange' | 'menuPick' | 'menuBack';
+  | 'made' | 'missed' | 'climb' | 'fire' | 'menuMove' | 'menuChange' | 'menuPick' | 'menuBack';
 
 export interface Cue {
   name: SoundName;

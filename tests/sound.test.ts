@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   clockTicks, crowdReaction, crowdThreat, cuesFor, enginePitch, Limits, MAX_SHOTS, place, slowLength, slowPitch,
 } from '../src/audio/mix';
+import { SHOWS, Show, type Step } from '../src/audio/shows';
+import { ARENAS, type ArenaId } from '../src/arenas';
 import { Bots } from '../src/bots/bots';
 import { takeFrame } from '../src/replay/frame';
 import { v3 } from '../src/sim/math';
@@ -156,6 +158,43 @@ describe('sounds for events', () => {
     expect(names({ type: 'go' }, false)).toEqual([]);
     expect(names({ type: 'over', winner: 0 }, true)).toEqual(['win']);
     expect(names({ type: 'over', winner: 1 }, true)).toEqual(['loss']);
+  });
+});
+
+describe('the show after a goal', () => {
+  /** What begins when, for a show drawn at 60 frames per second of real time. */
+  const heard = (arena: ArenaId, rate: number, seconds = 12) => {
+    const show = new Show();
+    show.start(arena);
+    const out: (Step & { real: number })[] = [];
+    for (let i = 1; i <= seconds * 60; i++) for (const s of show.advance(rate / 60)) out.push({ ...s, real: i / 60 });
+    return out;
+  };
+
+  it('plays each step once, in order and in game time', () => {
+    for (const arena of Object.keys(ARENAS) as ArenaId[]) {
+      for (const rate of [1, 0.4]) {
+        const steps = heard(arena, rate);
+        expect(steps.map(({ name, at, strength }) => ({ name, at, strength }))).toEqual(SHOWS[arena]);
+        for (const s of steps) {
+          expect(s.real * rate).toBeGreaterThanOrEqual(s.at - 1e-9);
+          expect(s.real * rate).toBeLessThan(s.at + rate / 60 + 1e-9);
+        }
+      }
+    }
+  });
+
+  it('waits while no time passes, and is dropped when it is stopped', () => {
+    const show = new Show();
+    show.start('dunes');
+    expect(show.advance(0.2).map((s) => s.name)).toEqual(['climb']);
+    for (let i = 0; i < 100; i++) expect(show.advance(0)).toEqual([]);
+    expect(show.advance(0.8).map((s) => s.name)).toEqual(['fire']);
+    show.stop();
+    expect(show.advance(10)).toEqual([]);
+    // A second goal starts from the beginning.
+    show.start('dunes');
+    expect(show.advance(0.1).map((s) => s.name)).toEqual(['climb']);
   });
 });
 

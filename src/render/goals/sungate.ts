@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CLIMB, FIRE_HEIGHT } from '../../shows';
 import { ARENA } from '../../sim/constants';
 import { both, dice, mirror, Parts, type Look, type P2, type P3 } from './parts';
 
@@ -10,8 +11,6 @@ const PALE: Look = { color: 0xcfc1a9, rough: 0.92 };
 const DEEP: Look = { color: 0x574a40, rough: 1 };
 const BRASS: Look = { color: 0x94805f, rough: 0.34, metal: 0.85 };
 const SAND: Look = { color: 0xc0a57c, rough: 1 };
-/** The show climbs the stone at this speed, in meters per second. */
-const CLIMB = 13;
 const carved = (glow: number, phase = 0, turn = 0): Look => ({ color: 0x1c1510, rough: 0.9, kind: 'carved', glow, phase, turn, wait: ({ y }) => y / CLIMB });
 
 /** Height of one course of stone, and how far the pylons reach out at the ground. */
@@ -23,9 +22,7 @@ const TOP = COURSE * COURSES;
 export const DISC_Y = GH + 2.95;
 const BOWL_Z = 1.25;
 /** Where the two fires burn, in goal space. */
-export const FIRES: readonly P3[] = [[11.2, TOP + 1.18, BOWL_Z], [-11.2, TOP + 1.18, BOWL_Z]];
-/** Seconds until the show reaches them. */
-export const FIRE_WAIT = FIRES[0][1] / CLIMB;
+export const FIRES: readonly P3[] = [[11.2, FIRE_HEIGHT, BOWL_Z], [-11.2, FIRE_HEIGHT, BOWL_Z]];
 
 /** Dunes: two pylons of stone with lit carvings, fire on top, and a sun disc over the bar. */
 export function sunGate(): THREE.BufferGeometry {

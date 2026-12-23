@@ -5,3 +5,7 @@
 export const ARENAS = { neon: 'Neon', daylight: 'Daylight', dunes: 'Dunes', aurora: 'Aurora' } as const;
 
 export type ArenaId = keyof typeof ARENAS;
+
+/** What an arena's floor is made of, which decides how it sounds. */
+export type Ground = 'turf' | 'sand';
+export const GROUND: Record<ArenaId, Ground> = { neon: 'turf', daylight: 'turf', dunes: 'sand', aurora: 'turf' };

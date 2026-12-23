@@ -1,8 +1,10 @@
 /** A page for listening to each sound, and the tools the browser tests use to measure them. */
+import { ARENAS, GROUND, type ArenaId, type Ground } from '../src/arenas';
 import { CarVoice } from '../src/audio/car';
 import { Crowd } from '../src/audio/crowd';
 import { CENTER, slowLength, slowPitch, type SoundName } from '../src/audio/mix';
 import { Chain, makeNoises, type Noises } from '../src/audio/mixer';
+import { Show } from '../src/audio/shows';
 import { playSound, SOUND_NAMES } from '../src/audio/sounds';
 import type { CarFrame } from '../src/replay/frame';
 import { nextRandom } from '../src/sim/rng';
@@ -46,35 +48,57 @@ async function measure(seconds: number, build: (ctx: OfflineAudioContext, noise:
   return { peak, rms: Math.sqrt(sum / n), seconds: last / RATE, pitch: (crossings * RATE) / n, bright: Math.sqrt(edges / (sum || 1)), valid };
 }
 
+/** Nothing can be done halfway through a rendering in every browser, so changes get their time in advance. */
+function planned(ctx: OfflineAudioContext): { ctx: BaseAudioContext; at(time: number): void } {
+  let now = 0;
+  const later = new Proxy(ctx, { get: (real, key) => {
+    if (key === 'currentTime') return now;
+    const value = Reflect.get(real, key, real) as unknown;
+    return typeof value === 'function' ? value.bind(real) : value;
+  } });
+  return { ctx: later, at: (time) => { now = time; } };
+}
+
 const lab = {
   names: SOUND_NAMES,
   tone: () => measure(1, (ctx) => {
     const o = ctx.createOscillator(); const g = ctx.createGain();
     o.frequency.value = 440; g.gain.value = 0.5; o.connect(g).connect(ctx.destination); o.start(); o.stop(0.5);
   }),
-  shot: (name: SoundName, strength = 1, rate = 1, seconds = 5) => measure(seconds, (ctx, noise, random) => {
-    playSound(name, { ctx, out: ctx.destination, noise, random, strength, pitch: slowPitch(rate), length: slowLength(rate) });
+  shot: (name: SoundName, strength = 1, rate = 1, seconds = 5, ground: Ground = 'turf') => measure(seconds, (ctx, noise, random) => {
+    playSound(name, { ctx, out: ctx.destination, noise, random, strength, ground, pitch: slowPitch(rate), length: slowLength(rate) });
   }),
-  car: (c: Parameters<typeof car>[0], rate = 1, soil?: Soil) => measure(1.5, (ctx, noise) => {
-    new CarVoice(ctx, ctx.destination, noise).update(car(c), CENTER, rate, soil);
+  car: (c: Parameters<typeof car>[0], rate = 1, soil?: Soil, ground: Ground = 'turf') => measure(1.5, (ctx, noise) => {
+    new CarVoice(ctx, ctx.destination, noise, 0, ground).update(car(c), CENTER, rate, soil);
   }, 0.75),
   /** A car that tears the turf, is demolished and comes back a moment later, measured from then on. */
   comeback: () => measure(1.6, (ctx, noise) => {
-    // Nothing can be done halfway through a rendering in every browser, so give each change its time in advance.
-    let now = 0;
-    const planned = new Proxy(ctx, { get: (real, key) => {
-      if (key === 'currentTime') return now;
-      const value = Reflect.get(real, key, real) as unknown;
-      return typeof value === 'function' ? value.bind(real) : value;
-    } });
-    const voice = new CarVoice(planned, ctx.destination, noise);
+    const plan = planned(ctx);
+    const voice = new CarVoice(plan.ctx, ctx.destination, noise);
     const quiet = { tear: 0, flame: 0 };
     voice.update(car(), CENTER, 1, { tear: 1, flame: 0 });
-    now = 0.9;
+    plan.at(0.9);
     voice.update(car({ demolished: true }), CENTER, 1, quiet);
-    now = 1;
+    plan.at(1);
     voice.update(car(), CENTER, 1, quiet);
   }, 1),
+  /** A car that tears the ground until its voice is replaced after half a second, measured from soon after that. */
+  replaced: () => measure(1.4, (ctx, noise) => {
+    const plan = planned(ctx);
+    const voice = new CarVoice(plan.ctx, ctx.destination, noise);
+    voice.update(car({ speed: 14 }), CENTER, 1, { tear: 1, flame: 0 });
+    plan.at(0.5);
+    voice.stop();
+  }, 0.7),
+  /** The show after a goal by itself, or what is heard with it, in a part of the time. */
+  show: (arena: ArenaId, what: 'show' | 'goal', from: number, to: number) => measure(to, (ctx, noise, random) => {
+    const plan = planned(ctx);
+    const play = (name: SoundName, strength: number) => playSound(name, { ctx: plan.ctx, out: ctx.destination, noise, random, strength, pitch: 1, length: 1 });
+    if (what === 'goal') { play('explosion', 1); play('horn', 1); return; }
+    const show = new Show();
+    show.start(arena);
+    for (let t = 0; t < 3.2; t += 1 / 60) { plan.at(t); for (const s of show.advance(1 / 60)) play(s.name, s.strength); }
+  }, from),
   /** The crowd after `seconds` of the given danger, with an optional reaction at the start. */
   crowd: (threat: number, reaction = 0, settle = 3) => measure(2, (ctx, noise) => {
     const crowd = new Crowd(ctx, ctx.destination, noise.white);
@@ -82,16 +106,16 @@ const lab = {
     for (let t = 0; t < settle; t += 1 / 60) crowd.update(threat, 1 / 60);
   }, 1),
   /** The loudest moment the game can produce, through the real output chain at full volume. */
-  everything: () => measure(4, (ctx, noise, random) => {
+  everything: (ground: Ground = 'turf') => measure(4, (ctx, noise, random) => {
     const chain = new Chain(ctx);
     chain.arenaGate.to(1, 0); chain.crowdGate.to(1, 0);
     for (let i = 0; i < 4; i++) {
-      new CarVoice(ctx, chain.arena, noise, i).update(car({ speed: 23, boosting: true, supersonic: true, sliding: true }), CENTER, 1, { tear: 1, flame: 1 });
+      new CarVoice(ctx, chain.arena, noise, i, ground).update(car({ speed: 23, boosting: true, supersonic: true, sliding: true }), CENTER, 1, { tear: 1, flame: 1 });
     }
     const crowd = new Crowd(ctx, chain.crowd, noise.white);
     crowd.react(1); crowd.update(1, 1);
-    for (const name of ['explosion', 'horn', 'demo', 'hit', 'bump', 'supersonic', 'soil', 'land', 'landGlass', 'bounce', 'bounceGlass'] as const) {
-      playSound(name, { ctx, out: chain.arena, noise, random, strength: 1, pitch: 1, length: 1 });
+    for (const name of ['explosion', 'horn', 'demo', 'hit', 'bump', 'supersonic', 'soil', 'land', 'landGlass', 'bounce', 'bounceGlass', 'climb', 'fire'] as const) {
+      playSound(name, { ctx, out: chain.arena, noise, random, ground, strength: 1, pitch: 1, length: 1 });
     }
   }),
 };
@@ -101,6 +125,14 @@ Object.assign(window, { lab });
 // --- The page itself ---
 const $ = (id: string) => document.getElementById(id)!;
 const value = (id: string) => Number(($(id) as HTMLInputElement).value);
+const arena = () => ($('arena') as HTMLSelectElement).value as ArenaId;
+for (const [id, name] of Object.entries(ARENAS)) $('arena').append(new Option(name, id));
+$('arena').onchange = () => {
+  if (!live) return;
+  live.voice.stop();
+  live.voice = new CarVoice(live.ctx, live.chain.arena, live.noise, 0, GROUND[arena()]);
+};
+const show = new Show();
 let live: { ctx: AudioContext; chain: Chain; noise: Noises; voice: CarVoice; crowd: Crowd } | null = null;
 const state = { engine: false, boosting: false, flame: false, tearing: false, squeal: false, supersonic: false, crowd: false };
 
@@ -111,7 +143,7 @@ function start() {
     chain.arenaGate.to(1); chain.crowdGate.to(1);
     chain.volume.to(0.57); chain.crowdVolume.to(0.44);
     const noise = makeNoises(ctx, Math.random);
-    live = { ctx, chain, noise, voice: new CarVoice(ctx, chain.arena, noise), crowd: new Crowd(ctx, chain.crowd, noise.white) };
+    live = { ctx, chain, noise, voice: new CarVoice(ctx, chain.arena, noise, 0, GROUND[arena()]), crowd: new Crowd(ctx, chain.crowd, noise.white) };
     chain.crowdGate.to(0);
     setInterval(() => {
       const { voice, crowd } = live!;
@@ -122,6 +154,7 @@ function start() {
         voice.update(c, CENTER, value('rate'), { tear: tearing ? value('tear') : 0, flame: flame ? 1 : 0 });
       } else voice.silence();
       chain.crowdGate.to(state.crowd ? 1 : 0);
+      for (const s of show.advance(value('rate') / 60)) play(s.name, s.strength);
       crowd.update(value('threat'), 1 / 60);
     }, 1000 / 60);
   }
@@ -134,12 +167,16 @@ const button = (to: string, label: string, go: (b: HTMLButtonElement) => void) =
   b.onclick = () => { start(); go(b); };
   $(to).append(b);
 };
-for (const name of SOUND_NAMES) {
-  button('shots', name, () => {
-    const { ctx, chain, noise } = live!;
-    playSound(name, { ctx, out: chain.arena, noise, random: Math.random, strength: value('strength'), pitch: slowPitch(value('rate')), length: slowLength(value('rate')) });
-  });
+function play(name: SoundName, strength: number) {
+  const { ctx, chain, noise } = live!;
+  playSound(name, { ctx, out: chain.arena, noise, random: Math.random, strength, ground: GROUND[arena()], pitch: slowPitch(value('rate')), length: slowLength(value('rate')) });
 }
+for (const name of SOUND_NAMES) button('shots', name, () => play(name, value('strength')));
+$('goal').onclick = () => {
+  start();
+  for (const name of ['explosion', 'soil', 'horn'] as const) play(name, 1);
+  show.start(arena());
+};
 for (const [to, key] of [['car', 'engine'], ['car', 'boosting'], ['car', 'flame'], ['car', 'tearing'], ['car', 'squeal'], ['car', 'supersonic'], ['crowd', 'crowd']] as const) {
   button(to, key, (b) => { state[key] = !state[key]; b.classList.toggle('on', state[key]); });
 }

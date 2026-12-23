@@ -256,6 +256,7 @@ export class Game {
       show: this.playback ? 'replay' : this.mode === 'menu' ? 'menu' : 'live',
       still: !this.playback && (phase === 'overtime' || phase === 'over' || this.menu.screen === 'pack'),
       practice: this.practice !== null,
+      arena: this.settings.arena,
     };
   }
 

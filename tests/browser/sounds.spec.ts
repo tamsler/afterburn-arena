@@ -101,6 +101,55 @@ test('tires tear the turf louder the harder they slip, below boost, and squeal o
   expect(c.flame.bright).toBeLessThan(c.boost.bright * 0.8);
 });
 
+test('sand hisses where turf crackles, just as loud, and follows the slip', async ({ page }) => {
+  const c = await page.evaluate(async () => {
+    const { car, shot } = window.lab;
+    const tear = (t: number, ground: 'turf' | 'sand') => car({ speed: 14 }, 1, { tear: t, flame: 0 }, ground);
+    const flame = (ground: 'turf' | 'sand') => car({ speed: 14, boosting: true }, 1, { tear: 0, flame: 1 }, ground);
+    const [none, light, full, turf, blown, blownTurf, squeal, squealTurf] = await Promise.all([
+      tear(0, 'sand'), tear(0.2, 'sand'), tear(1, 'sand'), tear(1, 'turf'), flame('sand'), flame('turf'),
+      car({ speed: 14, sliding: true, up: { x: 1, y: 0, z: 0 } }, 1, undefined, 'sand'), car({ speed: 14, sliding: true, up: { x: 1, y: 0, z: 0 } }),
+    ]);
+    const hits = await Promise.all((['land', 'bounce', 'soil'] as const).map(async (n) => ({ n, sand: await shot(n, 1, 1, 3, 'sand'), turf: await shot(n, 1, 1, 3) })));
+    const glass = await Promise.all((['sand', 'turf'] as const).map((g) => shot('landGlass', 1, 1, 1, g)));
+    return { none, light, full, turf, blown, blownTurf, squeal, squealTurf, hits, glass };
+  });
+  const added = (m: { rms: number }) => Math.sqrt(Math.max(0, m.rms ** 2 - c.none.rms ** 2));
+  expect(added(c.light)).toBeGreaterThan(0.004);
+  expect(added(c.full)).toBeGreaterThan(added(c.light) * 1.8);
+  expect(added(c.full) / added(c.turf)).toBeGreaterThan(0.6);
+  expect(added(c.full) / added(c.turf)).toBeLessThan(1.2);
+  expect(c.full.bright).toBeGreaterThan(c.turf.bright * 1.5);
+  expect(c.blown.bright).toBeGreaterThan(c.blownTurf.bright * 1.2);
+  for (const { n, sand, turf } of c.hits) {
+    expect(sand.valid, n).toBe(true);
+    expect(sand.bright, n).toBeGreaterThan(turf.bright * 1.15);
+    expect(sand.rms / turf.rms, n).toBeGreaterThan(0.6);
+    expect(sand.rms / turf.rms, n).toBeLessThan(1.3);
+  }
+  // Glass is glass everywhere.
+  expect(c.squeal.rms).toBeCloseTo(c.squealTurf.rms, 6);
+  expect(c.glass[0].rms).toBeCloseTo(c.glass[1].rms, 6);
+});
+
+test('a voice that is replaced falls silent', async ({ page }) => {
+  expect((await page.evaluate(() => window.lab.replaced())).rms).toBeLessThan(1e-5);
+});
+
+test('the show after a goal is heard, below the explosion and the horn', async ({ page }) => {
+  const [show, goal, climb, first, second, after] = await page.evaluate(() => {
+    const { show: s } = window.lab;
+    return Promise.all([s('dunes', 'show', 0, 3.2), s('dunes', 'goal', 0, 3.2), s('dunes', 'show', 0.4, 0.8), s('dunes', 'show', 0.9, 1.3), s('dunes', 'show', 1.7, 2.1), s('dunes', 'show', 3.1, 3.6)]);
+  });
+  expect(show.valid).toBe(true);
+  expect(show.peak).toBeLessThan(goal.peak * 0.8);
+  expect(show.rms).toBeLessThan(goal.rms * 0.7);
+  for (const part of [climb, first, second]) expect(part.rms).toBeGreaterThan(goal.rms * 0.12);
+  expect(first.rms).toBeGreaterThan(second.rms);
+  expect(first.bright).toBeGreaterThan(climb.bright * 1.5);
+  expect(after.rms).toBeLessThan(0.001);
+});
+
 test('slow motion makes sounds lower and longer', async ({ page }) => {
   const [normal, slow, engine, slowEngine] = await page.evaluate(() => Promise.all([
     window.lab.shot('hit', 1, 1), window.lab.shot('hit', 1, 0.3), window.lab.car({ speed: 20 }), window.lab.car({ speed: 20 }, 0.3),
@@ -139,8 +188,10 @@ test('the crowd swells near a goal, roars for one and settles again', async ({ p
 });
 
 test('nothing clips when everything happens at once', async ({ page }) => {
-  const m = await page.evaluate(() => window.lab.everything());
-  expect(m.valid).toBe(true);
-  expect(m.peak).toBeLessThan(0.99);
-  expect(m.peak).toBeGreaterThan(0.3);
+  for (const ground of ['turf', 'sand'] as const) {
+    const m = await page.evaluate((g) => window.lab.everything(g), ground);
+    expect(m.valid).toBe(true);
+    expect(m.peak).toBeLessThan(0.99);
+    expect(m.peak).toBeGreaterThan(0.3);
+  }
 });

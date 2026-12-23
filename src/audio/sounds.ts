@@ -1,3 +1,5 @@
+import type { Ground } from '../arenas';
+import { GRIT } from './grit';
 import { filter, gain, type Noises } from './mixer';
 import type { SoundName } from './mix';
 
@@ -12,13 +14,15 @@ export interface Stage {
   /** Pitch and length are changed in slow motion, and pitch also varies a little each time. */
   pitch: number;
   length: number;
+  /** What the floor is made of. Turf if left out. */
+  ground?: Ground;
 }
 
 /** Loudness of each sound. All balancing between short sounds happens here. */
 export const LEVEL: Record<SoundName, number> = {
   jump: 0.3, jump2: 0.32, dodge: 0.55, land: 0.55, landGlass: 0.45, bump: 0.6, padSmall: 0.2, padLarge: 0.3, demo: 0.95,
   respawn: 0.3, supersonic: 0.45, hit: 0.95, bounce: 0.55, bounceGlass: 0.45, soil: 0.85, count: 0.42, go: 0.5, explosion: 0.75, horn: 0.85,
-  overtime: 0.7, tick: 0.18, win: 0.7, loss: 0.6, made: 0.32, missed: 0.34, menuMove: 0.1, menuChange: 0.14, menuPick: 0.2, menuBack: 0.16,
+  overtime: 0.7, tick: 0.18, win: 0.7, loss: 0.6, made: 0.32, missed: 0.34, climb: 0.18, fire: 0.62, menuMove: 0.1, menuChange: 0.14, menuPick: 0.2, menuBack: 0.16,
 };
 
 interface Shape { time: number; level?: number; attack?: number; delay?: number }
@@ -80,8 +84,12 @@ class Builder {
     return this;
   }
 
-  /** Soil that breaks or falls. */
-  soil(of: 'crackle' | 'patter', hz: number, toHz: number, shape: Shape): this { return this.hiss('bandpass', hz, toHz, shape, 0.5, of); }
+  /** The ground that breaks or falls. The numbers are those for turf. */
+  soil(of: 'grains' | 'bits', hz: number, toHz: number, shape: Shape): this {
+    const grit = GRIT[this.s.ground ?? 'turf'];
+    const { pitch, level, time } = grit.hit;
+    return this.hiss('bandpass', hz * pitch, toHz * pitch, { ...shape, time: shape.time * time, level: (shape.level ?? 1) * level }, 0.5, grit[of]);
+  }
 
   /** A held chord of bright waves with its top rolled off, like a stadium horn. */
   brass(notes: number[], { time, level = 1, delay = 0 }: Shape): this {
@@ -117,7 +125,7 @@ const RECIPE: Record<SoundName, (b: Builder) => void> = {
   land: (b) => {
     const v = 0.25 + 0.75 * b.k;
     b.tone('sine', 110 - 30 * b.k, 38, { time: 0.15 + 0.14 * b.k, level: v }).hiss('lowpass', 600, 140, { time: 0.12, level: 0.5 * v })
-      .soil('crackle', 750, 320, { time: 0.16 + 0.3 * b.k, level: 1.5 * v * (0.3 + 0.7 * b.k), attack: 0.008 });
+      .soil('grains', 750, 320, { time: 0.16 + 0.3 * b.k, level: 1.5 * v * (0.3 + 0.7 * b.k), attack: 0.008 });
   },
   landGlass: (b) => {
     const v = 0.25 + 0.75 * b.k;
@@ -151,7 +159,7 @@ const RECIPE: Record<SoundName, (b: Builder) => void> = {
   bounce: (b) => {
     const v = 0.12 + 0.88 * b.k;
     b.tone('sine', 220 - 90 * b.k, 85 - 35 * b.k, { time: 0.12 + 0.18 * b.k, level: v }).hiss('lowpass', 900, 200, { time: 0.07, level: 0.4 * v })
-      .soil('crackle', 800, 340, { time: 0.1 + 0.3 * b.k, level: 1.3 * v * b.k, attack: 0.006 });
+      .soil('grains', 800, 340, { time: 0.1 + 0.3 * b.k, level: 1.3 * v * b.k, attack: 0.006 });
   },
   bounceGlass: (b) => {
     const v = 0.12 + 0.88 * b.k;
@@ -161,8 +169,8 @@ const RECIPE: Record<SoundName, (b: Builder) => void> = {
   // Clods come down over a second or so, the heavy ones first.
   soil: (b) => {
     const v = 0.3 + 0.7 * b.k;
-    b.soil('crackle', 900, 420, { time: 0.9 + 0.5 * b.k, level: 1.6 * v, attack: 0.18, delay: 0.12 })
-      .soil('patter', 1300, 1900, { time: 1.4 + 0.6 * b.k, level: 1.5 * v, attack: 0.3, delay: 0.25 });
+    b.soil('grains', 900, 420, { time: 0.9 + 0.5 * b.k, level: 1.6 * v, attack: 0.18, delay: 0.12 })
+      .soil('bits', 1300, 1900, { time: 1.4 + 0.6 * b.k, level: 1.5 * v, attack: 0.3, delay: 0.25 });
   },
   count: (b) => { b.tone('triangle', 440, 440, { time: 0.22, level: 0.9 }).tone('sine', 880, 880, { time: 0.14, level: 0.3 }); },
   go: (b) => { for (const hz of [880, 1108.7, 1318.5]) b.tone('triangle', hz, hz, { time: 0.6, level: 0.4 }); },
@@ -178,6 +186,18 @@ const RECIPE: Record<SoundName, (b: Builder) => void> = {
   // The same key as the goal horn, since the two are often heard together.
   made: (b) => { [932.3, 1174.7, 1396.9].forEach((hz, i) => b.tone('triangle', hz, hz, { time: 0.4 - i * 0.05, level: 0.5, delay: i * 0.08 })); },
   missed: (b) => { b.tone('triangle', 330, 311, { time: 0.18, level: 0.7 }).tone('triangle', 233, 208, { time: 0.34, level: 0.8, delay: 0.16 }); },
+  // Low in the chord of the horn. It swells until the light has reached the fires.
+  climb: (b) => {
+    b.tone('triangle', 58.3, 116.5, { time: 1.15, level: 0.9, attack: 0.7 }).tone('sine', 116.5, 233.1, { time: 1.1, level: 0.5, attack: 0.75 })
+      .hiss('bandpass', 260, 1100, { time: 1.05, level: 1.3, attack: 0.7 }, 1.1);
+  },
+  // Air is sucked in, then the flame roars and crackles.
+  fire: (b) => {
+    const v = 0.4 + 0.6 * b.k;
+    b.hiss('bandpass', 260, 760, { time: 1.15, level: 1.5 * v, attack: 0.09 }, 0.7).hiss('lowpass', 1500, 180, { time: 0.9, level: 0.7 * v, attack: 0.05 })
+      .tone('sine', 82, 40, { time: 0.4, level: 0.6 * v, attack: 0.03 })
+      .hiss('bandpass', 2600, 1700, { time: 1.2, level: 0.9 * v, attack: 0.12, delay: 0.1 }, 0.6, 'crackle');
+  },
   menuMove: (b) => { b.tone('sine', 620, 620, { time: 0.05 }); },
   menuChange: (b) => { b.tone('triangle', 520, 700, { time: 0.07 }); },
   menuPick: (b) => { b.tone('triangle', 520, 520, { time: 0.08 }).tone('triangle', 784, 784, { time: 0.14, delay: 0.05 }); },

@@ -2,12 +2,12 @@
 
 ## 1. Dunes
 
-- [ ] 1.1 Say which ground each arena has, move the numbers of turf into a table for all grounds, and verify by measurement that turf sounds exactly as before
-- [ ] 1.2 Make the grains of sand, use them for tires, landings, bounces, flames and falling sand, replace the voices of cars when the ground changes, and verify by measurement that sand differs from turf, follows the slip and is silent in gentle driving
-- [ ] 1.3 Move the times of the shows into a file that sound and drawing share, and verify with a test that the drawn show has not changed
-- [ ] 1.4 Play the steps of a show in game time, and verify with tests that they keep step in slow motion, wait in a pause, and are dropped at a kickoff, a new shot, a skipped replay and a change of arena
-- [ ] 1.5 Add the show of Dunes: the climbing note and both bursts of fire
-- [ ] 1.6 Let the user choose ground and arena on the listening page
+- [x] 1.1 Say which ground each arena has, move the numbers of turf into a table for all grounds, and verify by measurement that turf sounds exactly as before
+- [x] 1.2 Make the grains of sand, use them for tires, landings, bounces, flames and falling sand, replace the voices of cars when the ground changes, and verify by measurement that sand differs from turf, follows the slip and is silent in gentle driving
+- [x] 1.3 Move the times of the shows into a file that sound and drawing share, and verify with a test that the drawn show has not changed
+- [x] 1.4 Play the steps of a show in game time, and verify with tests that they keep step in slow motion, wait in a pause, and are dropped at a kickoff, a new shot, a skipped replay and a change of arena
+- [x] 1.5 Add the show of Dunes: the climbing note and both bursts of fire
+- [x] 1.6 Let the user choose ground and arena on the listening page
 - [ ] 1.7 Have the user listen to Dunes, and adjust until they approve it
 
 ## 2. The other arenas

@@ -1,5 +1,7 @@
 import type { Frame } from '../replay/frame';
 import type { Settings } from '../settings';
+import { GROUND, type ArenaId } from '../arenas';
+import { ARENA } from '../sim/constants';
 import type { SimEvent } from '../sim/types';
 import type { Soil } from '../turf';
 import { CarVoice } from './car';
@@ -9,6 +11,7 @@ import {
   type Cue, type Ear, type SoundName,
 } from './mix';
 import { Chain, gain, loopNoise, filter, makeNoises, volumeGain, type Noises } from './mixer';
+import { Show } from './shows';
 import { playSound } from './sounds';
 
 export interface Scene {
@@ -27,6 +30,7 @@ export interface Scene {
   soil: readonly Soil[];
   /** In practice the stands are quieter. */
   practice: boolean;
+  arena: ArenaId;
 }
 
 interface Shot { out: GainNode; sources: AudioScheduledSourceNode[]; menu: boolean }
@@ -44,6 +48,10 @@ export class Sound {
   private readonly shots = new Limits<Shot>();
   private fast: boolean[] = [];
   private lastShow: Scene['show'] | null = null;
+  private arena: ArenaId = 'neon';
+  /** What a goal set off, and at which end. */
+  private readonly after = new Show();
+  private end = 1;
 
   constructor(private readonly settings: Settings) {
     // Browsers only allow sound after a key press or click, so every one of them is a chance to start.
@@ -115,8 +123,11 @@ export class Sound {
   }
 
   /** `soil` is how much of it an explosion throws up. */
-  event(e: SimEvent, scene: Pick<Scene, 'frame' | 'ear' | 'rate' | 'show' | 'player'>, soil = 0): void {
+  event(e: SimEvent, scene: Pick<Scene, 'frame' | 'ear' | 'rate' | 'show' | 'player' | 'arena'>, soil = 0): void {
+    if (e.type === 'kickoff') this.after.stop();
     if (!this.running || scene.show === 'menu') return;
+    this.enter(scene.arena);
+    if (e.type === 'goal') { this.after.start(scene.arena); this.end = Math.sign(e.pos.z) || 1; }
     const { frame, ear, rate, show, player } = scene;
     const live = show === 'live';
     this.rig!.crowd.react(crowdReaction(e));
@@ -125,6 +136,14 @@ export class Sound {
       // Match sounds keep their normal pitch in slow motion.
       this.shoot(cue, at, cue.pos || !live ? rate : 1, this.rig!.chain.arena);
     }
+  }
+
+  /** The arena is this one now. Cars get new voices if its floor is another, since a playing sound cannot be exchanged. */
+  private enter(arena: ArenaId): void {
+    if (arena === this.arena) return;
+    if (GROUND[arena] !== GROUND[this.arena]) for (const v of this.cars.splice(0)) v.stop();
+    this.arena = arena;
+    this.after.stop();
   }
 
   private shoot(cue: Cue, at: { gain: number; pan: number }, rate: number, to: AudioNode): void {
@@ -140,7 +159,7 @@ export class Sound {
     const out = gain(ctx, panner, at.gain);
     const varied = cue.pos ? 0.95 + Math.random() * 0.1 : 1;
     const { sources, end } = playSound(cue.name, {
-      ctx, out, noise, random: Math.random, strength: cue.strength,
+      ctx, out, noise, random: Math.random, strength: cue.strength, ground: GROUND[this.arena],
       pitch: slowPitch(rate) * varied, length: slowLength(rate),
     });
     // Unhook a finished sound, so that nothing is left behind it in the graph.
@@ -159,6 +178,7 @@ export class Sound {
   cut(): void {
     for (const s of this.shots.clear((shot) => !shot.menu)) this.stop(s);
     this.rig?.crowd.calm();
+    this.after.stop();
   }
 
   /** Hold all arena sound. Menu sounds go on. */
@@ -172,11 +192,19 @@ export class Sound {
     const { ctx, chain, noise, crowd } = this.rig;
     const { frame, ear, rate, dt, show, still, player, practice, soil } = scene;
     const inMenu = show === 'menu';
+    this.enter(scene.arena);
+    // What is seen of a show ends when a replay begins, so what is heard of it does too.
+    if (inMenu || show !== this.lastShow) this.after.stop();
+    for (const { name, strength } of this.after.advance(dt * rate)) {
+      // Like the explosion it is heard everywhere, but from the side where the goal is.
+      const { pan } = place({ x: 0, y: 4, z: this.end * ARENA.halfLength }, ear);
+      this.shoot({ name, strength, pos: null, car: null }, { gain: 1, pan }, rate, chain.arena);
+    }
     chain.arenaGate.to(inMenu ? 0 : 1, 0.04);
     chain.crowdGate.to(inMenu || practice ? 0.5 : 1, 0.15);
     crowd.update(inMenu ? 0 : crowdThreat(frame.ball), dt);
 
-    while (this.cars.length < frame.cars.length) this.cars.push(new CarVoice(ctx, chain.arena, noise, this.cars.length));
+    while (this.cars.length < frame.cars.length) this.cars.push(new CarVoice(ctx, chain.arena, noise, this.cars.length, GROUND[this.arena]));
     // Going from play to a replay or back is not a change of speed.
     if (show !== this.lastShow) this.fast = frame.cars.map((c) => c.supersonic);
     this.lastShow = show;

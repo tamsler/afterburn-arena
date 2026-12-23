@@ -169,6 +169,77 @@ test('sounds a goal, slows its replay down and stops when it is skipped', async 
   expect(await page.evaluate(() => (window.game.sound as unknown as Inside).shots.count)).toBe(1);
 });
 
+test('plays the show of the Dunes goal in step with the picture, through a pause and in the replay', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('afterburn-arena:settings', JSON.stringify({ arena: 'dunes' })));
+  await start(page);
+  await running(page);
+  expect(await page.evaluate(() => (window.game as unknown as { settings: { arena: string } }).settings.arena)).toBe('dunes');
+  await alone(page);
+  await until(page, 'play');
+  await page.evaluate(() => {
+    const s = window.game.sound as unknown as Inside;
+    const { goals } = (window.game as unknown as { world: { arena: { goals: { reactions: { uniforms: { uAge: { value: number[] } } } } } } }).world.arena;
+    const shoot = s.shoot.bind(s);
+    const seen: { name: string; age: number; rate: number }[] = [];
+    // How far the drawn show at the scored goal is when a sound begins.
+    s.shoot = (cue, at, rate, to) => { seen.push({ name: cue.name, age: Math.min(...goals.reactions.uniforms.uAge.value), rate }); shoot(cue, at, rate, to); };
+    Object.assign(window, { seen });
+    const m = window.game.match;
+    Object.assign(m.ball.pos, { x: 0, y: 1, z: 48 });
+    m.ball.vel = { x: 0, y: 0, z: 20 };
+    m.lastTouch = [0, null];
+  });
+  const seen = () => page.evaluate(() => (window as unknown as { seen: { name: string; age: number; rate: number }[] }).seen.filter((s) => s.name === 'climb' || s.name === 'fire'));
+  const clear = () => page.evaluate(() => { (window as unknown as { seen: unknown[] }).seen.length = 0; });
+  const names = async () => (await seen()).map((s) => s.name);
+
+  await page.waitForFunction(() => (window as unknown as { seen: { name: string }[] }).seen.some((s) => s.name === 'climb'), undefined, { timeout: 5000 });
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(1300);
+  expect(await names()).toEqual(['climb']);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => (window as unknown as { seen: { name: string }[] }).seen.filter((s) => s.name === 'fire').length === 2, undefined, { timeout: 5000 });
+  const [, first, second] = await seen();
+  expect(Math.abs(first.age - 11.26 / 13)).toBeLessThan(0.06);
+  expect(Math.abs(second.age - first.age - 0.8)).toBeLessThan(0.06);
+
+  await page.waitForFunction(() => window.game.playback !== null, undefined, { timeout: 10_000 });
+  await clear();
+  await page.waitForFunction(() => (window as unknown as { seen: { name: string }[] }).seen.some((s) => s.name === 'climb'), undefined, { timeout: 15_000 });
+  expect((await seen())[0].rate).toBeLessThan(0.7);
+  await page.keyboard.press('Space');
+  await until(page, 'countdown');
+  await clear();
+  await page.waitForTimeout(1500);
+  expect(await names()).toEqual([]);
+});
+
+test('gives the cars new voices when the ground changes, and only then', async ({ page }) => {
+  await start(page);
+  await running(page);
+  await alone(page);
+  await until(page, 'play');
+  const mark = () => page.evaluate(() => { for (const c of (window.game.sound as unknown as { cars: object[] }).cars) Object.assign(c, { old: true }); });
+  const kept = () => page.evaluate(() => (window.game.sound as unknown as { cars: { old?: boolean }[] }).cars.map((c) => c.old === true));
+  const change = async (steps: number) => {
+    await page.keyboard.press('Escape');
+    await page.locator('button', { hasText: 'Settings' }).click();
+    for (let i = 0; i < steps; i++) await page.locator('[data-key=arena] [data-step="1"]').click();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !window.game.paused);
+    await page.waitForTimeout(300);
+  };
+  await mark();
+  await change(1); // Daylight has turf like Neon.
+  expect(await kept()).toEqual([true, true, true, true].slice(0, (await kept()).length));
+  await change(1); // Dunes
+  expect(await kept()).not.toContain(true);
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(400);
+  expect(await level(page, 'arenaOut')).toBeGreaterThan(0.005);
+});
+
 test('ticks through the last seconds, then plays the result without droning on', async ({ page }) => {
   await start(page);
   await running(page);

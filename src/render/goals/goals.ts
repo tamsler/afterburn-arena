@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { ArenaId } from '../../arenas';
 import type { Frame } from '../../replay/frame';
+import { FIRE_AGAIN, FIRE_WAIT } from '../../shows';
 import { ARENA } from '../../sim/constants';
 import { type Vec3, v3 } from '../../sim/math';
 import { GLSL } from '../palette';
@@ -11,7 +12,7 @@ import { neonGate } from './neongate';
 import { KINDS, mouthEdge, type P3 } from './parts';
 import { GoalReactions, REACT, SHOW, type Reactions } from './reactions';
 import { BANNER, DISPLAY, stadiumGoal } from './stadium';
-import { DISC_Y, FIRE_WAIT, FIRES, sunGate } from './sungate';
+import { DISC_Y, FIRES, sunGate } from './sungate';
 
 const { halfLength: L } = ARENA;
 type Shared = Record<string, THREE.IUniform>;
@@ -135,7 +136,7 @@ function fire(shared: Shared, reactions: Reactions): THREE.Mesh {
         vec3 right = normalize(vec3(to.y, 0.0, -to.x) + vec3(1e-4, 0.0, 0.0));
         // They shoot up twice when the show reaches them.
         float since = uAge[vEnd] - ${FIRE_WAIT.toFixed(2)};
-        float show = since > 0.0 && uAge[vEnd] < 50.0 ? (1.0 - exp(-since * 16.0)) * exp(-since * 1.7) + 0.7 * smoothstep(0.75, 0.9, since) * exp(-max(since - 0.9, 0.0) * 2.6) : 0.0;
+        float show = since > 0.0 && uAge[vEnd] < 50.0 ? (1.0 - exp(-since * 16.0)) * exp(-since * 1.7) + 0.7 * smoothstep(${(FIRE_AGAIN - 0.05).toFixed(2)}, ${(FIRE_AGAIN + 0.1).toFixed(2)}, since) * exp(-max(since - ${(FIRE_AGAIN + 0.1).toFixed(2)}, 0.0) * 2.6) : 0.0;
         root.xyz += right * (uv.x - 0.5) * (2.5 + 0.4 * uNear[vEnd] + 2.4 * show) + vec3(0.0, uv.y * (2.7 + 1.1 * uNear[vEnd] + 7.5 * show), 0.0);
         gl_Position = projectionMatrix * viewMatrix * root;
       }`,
@@ -215,7 +216,7 @@ export class Goals {
     const end = Math.sign(pos.z) || 1;
     const place = ([x, y, z]: P3) => v3(x * end, y, end * (L + z));
     if (this.shown === 'aurora') return SNOW.map(({ at, wait }) => ({ what: 'snow', at: place(at), wait }));
-    if (this.shown === 'dunes') return FIRES.flatMap((at) => [0, 0.8].map((more) => ({ what: 'sparks' as const, at: place(at), wait: FIRE_WAIT + 0.05 + more })));
+    if (this.shown === 'dunes') return FIRES.flatMap((at) => [0, FIRE_AGAIN].map((more) => ({ what: 'sparks' as const, at: place(at), wait: FIRE_WAIT + 0.05 + more })));
     return [];
   }
 }

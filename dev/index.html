@@ -8,7 +8,7 @@
       body { font: 16px system-ui; background: #0b1020; color: #dfe9ff; max-width: 760px; margin: 40px auto; padding: 0 20px; }
       button { font: inherit; padding: 8px 14px; margin: 4px; color: inherit; background: #1b2747; border: 1px solid #3a4d80; border-radius: 6px; cursor: pointer; }
       button.on { background: #3aa0ff; color: #04101f; }
-      label { display: block; margin: 12px 4px; } input { vertical-align: middle; width: 260px; }
+      label { display: block; margin: 12px 4px; } input { vertical-align: middle; width: 260px; } select { font: inherit; }
     </style>
   </head>
   <body>
@@ -16,10 +16,12 @@
     <p>For development only. This page is not part of the published game.</p>
     <label>Strength <input id="strength" type="range" min="0" max="1" step="0.05" value="0.7" /></label>
     <label>Game speed <input id="rate" type="range" min="0.28" max="1" step="0.02" value="1" /></label>
+    <label>Arena <select id="arena"></select></label>
+    <button id="goal">Goal with its show</button>
     <h2>Short sounds</h2><div id="shots"></div>
     <h2>Car</h2><div id="car"></div>
     <label>Car speed <input id="speed" type="range" min="0" max="23" step="0.5" value="0" /></label>
-    <label>How hard the tires tear the turf <input id="tear" type="range" min="0" max="1" step="0.05" value="0.8" /></label>
+    <label>How hard the tires tear the ground <input id="tear" type="range" min="0" max="1" step="0.05" value="0.8" /></label>
     <h2>Crowd</h2><div id="crowd"></div>
     <label>Danger near a goal <input id="threat" type="range" min="0" max="1" step="0.05" value="0" /></label>
     <script type="module" src="./sounds.ts"></script>

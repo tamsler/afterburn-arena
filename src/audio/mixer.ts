@@ -39,6 +39,10 @@ export interface Noises {
   crackle: AudioBuffer;
   /** A few sharp grains, like clods that hit something. */
   patter: AudioBuffer;
+  /** Countless tiny grains that flow together, thicker and thinner by turns. */
+  sand: AudioBuffer;
+  /** Fine grains that hit something. */
+  spray: AudioBuffer;
 }
 
 export function makeNoises(ctx: BaseAudioContext, random: () => number): Noises {
@@ -48,9 +52,12 @@ export function makeNoises(ctx: BaseAudioContext, random: () => number): Noises 
     return b;
   };
   /** Each grain starts at full strength and dies away within `from` to `to` seconds. */
-  const grains = (perSecond: number, from: number, to: number) => (data: Float32Array) => {
+  const grains = (perSecond: number, from: number, to: number, uneven = 0) => (data: Float32Array) => {
     for (let n = Math.round((data.length / ctx.sampleRate) * perSecond); n > 0; n--) {
       const start = Math.floor(random() * data.length);
+      // Whole waves over the length of the loop, so that it has no seam here either.
+      const turn = (start / data.length) * Math.PI * 2;
+      if (uneven > 0 && random() < uneven * (0.5 + 0.3 * Math.sin(turn * 7) + 0.2 * Math.sin(turn * 17 + 1))) continue;
       const length = (from + (to - from) * random()) * ctx.sampleRate;
       // Most grains are small.
       const level = 0.3 + 1.5 * random() ** 3;
@@ -58,11 +65,15 @@ export function makeNoises(ctx: BaseAudioContext, random: () => number): Noises 
       for (let i = 0; i < length; i++) data[(start + i) % data.length] += (random() * 2 - 1) * level * (1 - i / length) ** 3;
     }
   };
+  // What only some arenas need is made when it is first asked for, so that sound starts without a pause.
+  const made: Partial<Noises> = {};
   return {
     white: buffer(2, (data) => { for (let i = 0; i < data.length; i++) data[i] = random() * 2 - 1; }),
     // Odd lengths, so that the two never fall into a rhythm together.
     crackle: buffer(4.3, grains(110, 0.004, 0.03)),
     patter: buffer(6.1, grains(16, 0.003, 0.014)),
+    get sand() { return made.sand ??= buffer(3.7, grains(1500, 0.0008, 0.004, 0.8)); },
+    get spray() { return made.spray ??= buffer(5.3, grains(130, 0.0008, 0.003, 0.9)); },
   };
 }
 
