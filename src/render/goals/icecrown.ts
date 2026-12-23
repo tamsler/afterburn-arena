@@ -1,17 +1,16 @@
 import * as THREE from 'three';
 import { ARENA } from '../../sim/constants';
+import { FEET, SWEEP } from '../../shows';
 import { around, both, dice, Parts, type Look, type P3 } from './parts';
 
 const { goalHeight: GH } = ARENA;
 const ROCK_Z = 0.3;
 const ROCK: Look = { color: 0x333e4d, rough: 0.92, metal: 0.05 };
 
-/** Seconds from one end of the crown to its middle, while the crystals flash one after the other. */
-const SWEEP = 1.1;
 /** How far along the crown something is: 0 at the feet on both sides, and 1 at the top of the middle. */
 const along = (x: number, y: number) => {
-  const foot = Math.min(y / 7, 1) * 0.45;
-  return y < 6.5 ? foot : 0.45 + 0.55 * (1 - Math.min(Math.abs(x) / 10.5, 1));
+  const foot = Math.min(y / 7, 1) * FEET;
+  return y < 6.5 ? foot : FEET + (1 - FEET) * (1 - Math.min(Math.abs(x) / 10.5, 1));
 };
 /** Places from which snow falls once the crystals there have flashed, in goal space. */
 export const SNOW: readonly { at: P3; wait: number }[] = [-10.5, -7.5, -4.5, -1.5, 1.5, 4.5, 7.5, 10.5].map((x) => ({

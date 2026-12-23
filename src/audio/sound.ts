@@ -160,7 +160,7 @@ export class Sound {
     const varied = cue.pos ? 0.95 + Math.random() * 0.1 : 1;
     const { sources, end } = playSound(cue.name, {
       ctx, out, noise, random: Math.random, strength: cue.strength, ground: GROUND[this.arena],
-      pitch: slowPitch(rate) * varied, length: slowLength(rate),
+      pitch: slowPitch(rate) * varied * (cue.pitch ?? 1), length: slowLength(rate),
     });
     // Unhook a finished sound, so that nothing is left behind it in the graph.
     let left = sources.length;
@@ -195,10 +195,10 @@ export class Sound {
     this.enter(scene.arena);
     // What is seen of a show ends when a replay begins, so what is heard of it does too.
     if (inMenu || show !== this.lastShow) this.after.stop();
-    for (const { name, strength } of this.after.advance(dt * rate)) {
+    for (const { name, strength, pitch } of this.after.advance(dt * rate)) {
       // Like the explosion it is heard everywhere, but from the side where the goal is.
       const { pan } = place({ x: 0, y: 4, z: this.end * ARENA.halfLength }, ear);
-      this.shoot({ name, strength, pos: null, car: null }, { gain: 1, pan }, rate, chain.arena);
+      this.shoot({ name, strength, pitch, pos: null, car: null }, { gain: 1, pan }, rate, chain.arena);
     }
     chain.arenaGate.to(inMenu ? 0 : 1, 0.04);
     chain.crowdGate.to(inMenu || practice ? 0.5 : 1, 0.15);

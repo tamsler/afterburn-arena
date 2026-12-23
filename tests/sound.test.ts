@@ -4,6 +4,7 @@ import {
 } from '../src/audio/mix';
 import { SHOWS, Show, type Step } from '../src/audio/shows';
 import { ARENAS, type ArenaId } from '../src/arenas';
+import { FEET, FLASHES, LAPS, SHOW, SWEEP, WHIP, WORD_END } from '../src/shows';
 import { Bots } from '../src/bots/bots';
 import { takeFrame } from '../src/replay/frame';
 import { v3 } from '../src/sim/math';
@@ -175,13 +176,27 @@ describe('the show after a goal', () => {
     for (const arena of Object.keys(ARENAS) as ArenaId[]) {
       for (const rate of [1, 0.4]) {
         const steps = heard(arena, rate);
-        expect(steps.map(({ name, at, strength }) => ({ name, at, strength }))).toEqual(SHOWS[arena]);
+        expect(steps.length).toBeGreaterThan(2);
+        expect(steps.map(({ real: _, ...s }) => s)).toEqual(SHOWS[arena]);
         for (const s of steps) {
           expect(s.real * rate).toBeGreaterThanOrEqual(s.at - 1e-9);
           expect(s.real * rate).toBeLessThan(s.at + rate / 60 + 1e-9);
         }
       }
     }
+  });
+
+  it('goes by the times of what is drawn', () => {
+    const at = (arena: ArenaId, name: string) => SHOWS[arena].filter((s) => s.name === name).map((s) => s.at);
+    // The gate is brightest at each full run of the light, and the word lights up at each full flash.
+    at('neon', 'surge').forEach((t, i) => expect(t * LAPS).toBeCloseTo(i));
+    for (const [i, t] of at('daylight', 'flash').entries()) { expect(t * FLASHES).toBeCloseTo(i + 1); expect(t).toBeLessThan(WORD_END); }
+    expect(at('daylight', 'flap')[0]).toBe(WHIP);
+    // The last tone comes when the light meets in the middle of the crown.
+    const chimes = at('aurora', 'chime');
+    expect(chimes.at(-1)).toBeCloseTo(SWEEP);
+    expect(chimes).toContain(SWEEP * FEET);
+    for (const steps of Object.values(SHOWS)) for (const s of steps) { expect(s.at).toBeLessThan(SHOW); expect(s.strength).toBeGreaterThan(0); expect(s.strength).toBeLessThanOrEqual(1); }
   });
 
   it('waits while no time passes, and is dropped when it is stopped', () => {

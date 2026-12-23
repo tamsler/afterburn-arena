@@ -51,7 +51,7 @@ export const clockTicks = (before: number, now: number): boolean =>
 export type SoundName =
   | 'jump' | 'jump2' | 'dodge' | 'land' | 'landGlass' | 'bump' | 'padSmall' | 'padLarge' | 'demo' | 'respawn' | 'supersonic'
   | 'hit' | 'bounce' | 'bounceGlass' | 'soil' | 'count' | 'go' | 'explosion' | 'horn' | 'overtime' | 'tick' | 'win' | 'loss'
-  | 'made' | 'missed' | 'climb' | 'fire' | 'menuMove' | 'menuChange' | 'menuPick' | 'menuBack';
+  | 'made' | 'missed' | 'climb' | 'fire' | 'crack' | 'chime' | 'surge' | 'net' | 'flap' | 'flash' | 'menuMove' | 'menuChange' | 'menuPick' | 'menuBack';
 
 export interface Cue {
   name: SoundName;
@@ -61,6 +61,8 @@ export interface Cue {
   pos: Vec3 | null;
   /** The car that makes the sound, or null. */
   car: number | null;
+  /** How much higher than usual it sounds, for sounds that make up a tune. */
+  pitch?: number;
 }
 
 /**

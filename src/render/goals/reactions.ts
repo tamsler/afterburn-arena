@@ -1,13 +1,12 @@
 import * as THREE from 'three';
 import type { Frame } from '../../replay/frame';
 import { ARENA } from '../../sim/constants';
+import { SHOW } from '../../shows';
 import { clamp, smoothstep } from '../../sim/math';
 import type { Vec3 } from '../../sim/math';
 import { TEAM_COLOR } from '../palette';
 
 const { halfLength: L, goalHalfWidth: GW, goalHeight: GH } = ARENA;
-/** Seconds until nothing is left of the show after a goal. */
-export const SHOW = 3.2;
 const NONE = 99;
 
 /** How much danger a goal is in, from 0 to 1: the ball flies at it and will soon be there. `end` is 1 for Orange's goal. */

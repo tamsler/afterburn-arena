@@ -93,11 +93,11 @@ const lab = {
   /** The show after a goal by itself, or what is heard with it, in a part of the time. */
   show: (arena: ArenaId, what: 'show' | 'goal', from: number, to: number) => measure(to, (ctx, noise, random) => {
     const plan = planned(ctx);
-    const play = (name: SoundName, strength: number) => playSound(name, { ctx: plan.ctx, out: ctx.destination, noise, random, strength, pitch: 1, length: 1 });
+    const play = (name: SoundName, strength: number, pitch = 1) => playSound(name, { ctx: plan.ctx, out: ctx.destination, noise, random, strength, pitch, length: 1 });
     if (what === 'goal') { play('explosion', 1); play('horn', 1); return; }
     const show = new Show();
     show.start(arena);
-    for (let t = 0; t < 3.2; t += 1 / 60) { plan.at(t); for (const s of show.advance(1 / 60)) play(s.name, s.strength); }
+    for (let t = 0; t < 3.2; t += 1 / 60) { plan.at(t); for (const s of show.advance(1 / 60)) play(s.name, s.strength, s.pitch); }
   }, from),
   /** The crowd after `seconds` of the given danger, with an optional reaction at the start. */
   crowd: (threat: number, reaction = 0, settle = 3) => measure(2, (ctx, noise) => {
@@ -114,7 +114,7 @@ const lab = {
     }
     const crowd = new Crowd(ctx, chain.crowd, noise.white);
     crowd.react(1); crowd.update(1, 1);
-    for (const name of ['explosion', 'horn', 'demo', 'hit', 'bump', 'supersonic', 'soil', 'land', 'landGlass', 'bounce', 'bounceGlass', 'climb', 'fire'] as const) {
+    for (const name of ['explosion', 'horn', 'demo', 'hit', 'bump', 'supersonic', 'soil', 'land', 'landGlass', 'bounce', 'bounceGlass', 'climb', 'fire', 'crack', 'chime', 'surge', 'net', 'flap', 'flash'] as const) {
       playSound(name, { ctx, out: chain.arena, noise, random, ground, strength: 1, pitch: 1, length: 1 });
     }
   }),
@@ -154,7 +154,7 @@ function start() {
         voice.update(c, CENTER, value('rate'), { tear: tearing ? value('tear') : 0, flame: flame ? 1 : 0 });
       } else voice.silence();
       chain.crowdGate.to(state.crowd ? 1 : 0);
-      for (const s of show.advance(value('rate') / 60)) play(s.name, s.strength);
+      for (const s of show.advance(value('rate') / 60)) play(s.name, s.strength, s.pitch);
       crowd.update(value('threat'), 1 / 60);
     }, 1000 / 60);
   }
@@ -167,9 +167,9 @@ const button = (to: string, label: string, go: (b: HTMLButtonElement) => void) =
   b.onclick = () => { start(); go(b); };
   $(to).append(b);
 };
-function play(name: SoundName, strength: number) {
+function play(name: SoundName, strength: number, pitch = 1) {
   const { ctx, chain, noise } = live!;
-  playSound(name, { ctx, out: chain.arena, noise, random: Math.random, strength, ground: GROUND[arena()], pitch: slowPitch(value('rate')), length: slowLength(value('rate')) });
+  playSound(name, { ctx, out: chain.arena, noise, random: Math.random, strength, ground: GROUND[arena()], pitch: slowPitch(value('rate')) * pitch, length: slowLength(value('rate')) });
 }
 for (const name of SOUND_NAMES) button('shots', name, () => play(name, value('strength')));
 $('goal').onclick = () => {

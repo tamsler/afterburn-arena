@@ -2,6 +2,15 @@
 
 Each version has its own section, newest first. The numbers are explained in [AGENTS.md](AGENTS.md).
 
+## 1.5.0
+
+Fly where you point, stay on the walls, and hear every arena.
+
+- **Steering in the air:** turn left or right and boost, and the car soon flies where its nose points. A steering key held during a flip works as soon as the flip is over.
+- **Driving on walls:** at about 40% of top speed or more, the car holds its height along a wall. Slow down and it sinks, then falls. At full boost it no longer gets thrown off where the wall meets the ceiling.
+- **Sand and snow** have sounds of their own: sand hisses in Dunes, and packed snow creaks in Aurora.
+- **The show after a goal** can be heard, also in the replay: an electric charge in Neon, snapping banners and a beeping display in Daylight, roaring fire in Dunes, and cracking ice with clear tones in Aurora.
+
 ## 1.4.0
 
 Every arena has goals of its own.

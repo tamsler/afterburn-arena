@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { ArenaId } from '../../arenas';
 import type { Frame } from '../../replay/frame';
-import { FIRE_AGAIN, FIRE_WAIT } from '../../shows';
+import { FIRE_AGAIN, FIRE_WAIT, FLASHES, LAPS, WHIP, WORD_END } from '../../shows';
 import { ARENA } from '../../sim/constants';
 import { type Vec3, v3 } from '../../sim/math';
 import { GLSL } from '../palette';
@@ -10,7 +10,7 @@ import { iceCrown, SNOW } from './icecrown';
 import { insideMaterial, insideShape, INSIDES } from './inside';
 import { neonGate } from './neongate';
 import { KINDS, mouthEdge, type P3 } from './parts';
-import { GoalReactions, REACT, SHOW, type Reactions } from './reactions';
+import { GoalReactions, REACT, type Reactions } from './reactions';
 import { BANNER, DISPLAY, stadiumGoal } from './stadium';
 import { DISC_Y, FIRES, sunGate } from './sungate';
 
@@ -41,11 +41,11 @@ const dotted = `
     vec2 cell = floor(d) + 0.5;
     float x = abs(cell.x), y = abs(cell.y);
     float lit = step(fract((x - y) / 7.0 + uRun[end] * 1.3), 0.3) * step(3.0, x);
-    if (uAge[end] < ${(SHOW - 0.6).toFixed(1)}) {
+    if (uAge[end] < ${WORD_END.toFixed(1)}) {
       // Seen from the field, x grows to the left. Every dot of a letter is two wide.
       int col = int(floor((23.0 - cell.x) / 2.0)), row = int(floor(3.5 - cell.y));
       bool on = col >= 0 && col < 23 && row >= 0 && row < 7 && ((WORD[row] >> (22 - col)) & 1) == 1;
-      float blink = step(fract(uAge[end] * 2.5), 0.72);
+      float blink = step(fract(uAge[end] * ${FLASHES.toFixed(1)}), 0.72);
       lit = x < 25.0 ? (on ? 1.3 * blink : 0.0) : step(fract((x - y) / 7.0 - uAge[end] * 3.0), 0.45);
     }
     float dot = 1.0 - smoothstep(0.36, 0.44 + px, length(d - cell));
@@ -74,7 +74,7 @@ function solidMaterial(shared: Shared, reactions: Reactions, edge: THREE.IUnifor
         if (${is('cloth')}) {
           // Banners hang from their upper edge. The explosion makes them whip.
           float low = clamp((${BANNER.top.toFixed(2)} - position.y) / ${BANNER.long.toFixed(2)}, 0.0, 1.0);
-          float since = uAge[vEnd] - 0.25;
+          float since = uAge[vEnd] - ${WHIP.toFixed(2)};
           float whip = since > 0.0 ? (1.0 - exp(-since * 8.0)) * exp(-since * 0.9) : 0.0;
           float turn = position.y * 1.25 + uRun[vEnd] * 6.0;
           vWave = cos(turn) * low * (0.12 + whip);
@@ -102,7 +102,7 @@ function solidMaterial(shared: Shared, reactions: Reactions, edge: THREE.IUnifor
           float calm = 0.62 + 0.55 * beat * (1.0 + 1.6 * near) + 0.7 * near + 0.4 * uExcite;
           if (${is('edge')}) totalEmissiveRadiance += team * uEdge * (1.0 + 0.35 * near + 0.8 * show);
           else if (${is('carved')}) totalEmissiveRadiance += team * vSurf.z * (calm + lit);
-          else if (${is('race')}) totalEmissiveRadiance += team * vSurf.z * (calm + (since > 0.0 ? 3.4 * show * pulse(since * 1.9 + 0.25, 5.0) : 0.0));
+          else if (${is('race')}) totalEmissiveRadiance += team * vSurf.z * (calm + (since > 0.0 ? 3.4 * show * pulse(since * ${LAPS.toFixed(1)} + 0.25, 5.0) : 0.0));
           else if (${is('cloth')}) totalEmissiveRadiance += team * vSurf.z * (0.8 + 0.5 * vWave + 0.25 * near);
           else if (${is('display')}) totalEmissiveRadiance += team * vSurf.z * display(vAt.xy, vEnd) * (1.0 + 0.5 * near);
           else if (${is('ice')}) {

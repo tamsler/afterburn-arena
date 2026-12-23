@@ -136,18 +136,52 @@ test('a voice that is replaced falls silent', async ({ page }) => {
   expect((await page.evaluate(() => window.lab.replaced())).rms).toBeLessThan(1e-5);
 });
 
-test('the show after a goal is heard, below the explosion and the horn', async ({ page }) => {
-  const [show, goal, climb, first, second, after] = await page.evaluate(() => {
-    const { show: s } = window.lab;
-    return Promise.all([s('dunes', 'show', 0, 3.2), s('dunes', 'goal', 0, 3.2), s('dunes', 'show', 0.4, 0.8), s('dunes', 'show', 0.9, 1.3), s('dunes', 'show', 1.7, 2.1), s('dunes', 'show', 3.1, 3.6)]);
+test('snow creaks deeper than turf and sand, just as loud, and follows the slip', async ({ page }) => {
+  const c = await page.evaluate(async () => {
+    const { car, shot } = window.lab;
+    const tear = (t: number, ground: 'turf' | 'sand' | 'snow') => car({ speed: 14 }, 1, { tear: t, flame: 0 }, ground);
+    const [none, light, full, turf, sand, squeal, squealTurf] = await Promise.all([
+      tear(0, 'snow'), tear(0.2, 'snow'), tear(1, 'snow'), tear(1, 'turf'), tear(1, 'sand'),
+      car({ speed: 14, sliding: true, up: { x: 1, y: 0, z: 0 } }, 1, undefined, 'snow'), car({ speed: 14, sliding: true, up: { x: 1, y: 0, z: 0 } }),
+    ]);
+    const hits = await Promise.all((['land', 'bounce', 'soil'] as const).map(async (n) => ({ n, snow: await shot(n, 1, 1, 3, 'snow'), turf: await shot(n, 1, 1, 3) })));
+    const soft = await shot('land', 0.2, 1, 3, 'snow');
+    return { none, light, full, turf, sand, squeal, squealTurf, hits, soft };
   });
-  expect(show.valid).toBe(true);
-  expect(show.peak).toBeLessThan(goal.peak * 0.8);
-  expect(show.rms).toBeLessThan(goal.rms * 0.7);
-  for (const part of [climb, first, second]) expect(part.rms).toBeGreaterThan(goal.rms * 0.12);
-  expect(first.rms).toBeGreaterThan(second.rms);
-  expect(first.bright).toBeGreaterThan(climb.bright * 1.5);
-  expect(after.rms).toBeLessThan(0.001);
+  const added = (m: { rms: number }) => Math.sqrt(Math.max(0, m.rms ** 2 - c.none.rms ** 2));
+  expect(added(c.light)).toBeGreaterThan(0.004);
+  expect(added(c.full)).toBeGreaterThan(added(c.light) * 1.8);
+  expect(added(c.full) / added(c.turf)).toBeGreaterThan(0.6);
+  expect(added(c.full) / added(c.turf)).toBeLessThan(1.3);
+  expect(c.full.bright).toBeLessThan(c.turf.bright * 0.85);
+  expect(c.full.bright).toBeLessThan(c.sand.bright * 0.6);
+  for (const { n, snow, turf } of c.hits) {
+    expect(snow.valid, n).toBe(true);
+    expect(snow.rms / turf.rms, n).toBeGreaterThan(0.6);
+    expect(snow.rms / turf.rms, n).toBeLessThan(1.3);
+  }
+  expect(c.soft.rms).toBeLessThan(c.hits[0].snow.rms * 0.7);
+  expect(c.squeal.rms).toBeCloseTo(c.squealTurf.rms, 6);
+});
+
+test('the show after a goal is heard in every arena, below the explosion and the horn', async ({ page }) => {
+  // When each show has something to say, in seconds after the goal.
+  const parts = { neon: [[0.05, 0.4], [0.55, 0.9], [1.1, 1.4]], daylight: [[0.05, 0.25], [0.3, 0.5], [1.2, 1.35]], dunes: [[0.4, 0.8], [0.9, 1.3], [1.7, 2.1]], aurora: [[0.05, 0.2], [0.5, 0.8], [1.1, 1.4]] } as const;
+  const all = await page.evaluate(async (parts) => {
+    const { show } = window.lab;
+    const goal = await show('neon', 'goal', 0, 3.2);
+    return { goal, shows: await Promise.all((Object.keys(parts) as (keyof typeof parts)[]).map(async (arena) => ({
+      arena, whole: await show(arena, 'show', 0, 3.2), after: await show(arena, 'show', 3.2, 3.8),
+      heard: await Promise.all(parts[arena].map(([from, to]) => show(arena, 'show', from, to))),
+    }))) };
+  }, parts);
+  for (const { arena, whole, after, heard } of all.shows) {
+    expect(whole.valid, arena).toBe(true);
+    expect(whole.peak, arena).toBeLessThan(all.goal.peak * 0.6);
+    expect(whole.rms, arena).toBeLessThan(all.goal.rms * 0.5);
+    for (const part of heard) expect(part.rms, arena).toBeGreaterThan(all.goal.rms * 0.12);
+    expect(after.rms, arena).toBeLessThan(0.001);
+  }
 });
 
 test('slow motion makes sounds lower and longer', async ({ page }) => {
@@ -188,7 +222,7 @@ test('the crowd swells near a goal, roars for one and settles again', async ({ p
 });
 
 test('nothing clips when everything happens at once', async ({ page }) => {
-  for (const ground of ['turf', 'sand'] as const) {
+  for (const ground of ['turf', 'sand', 'snow'] as const) {
     const m = await page.evaluate((g) => window.lab.everything(g), ground);
     expect(m.valid).toBe(true);
     expect(m.peak).toBeLessThan(0.99);

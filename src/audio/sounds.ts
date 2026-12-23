@@ -22,7 +22,7 @@ export interface Stage {
 export const LEVEL: Record<SoundName, number> = {
   jump: 0.3, jump2: 0.32, dodge: 0.55, land: 0.55, landGlass: 0.45, bump: 0.6, padSmall: 0.2, padLarge: 0.3, demo: 0.95,
   respawn: 0.3, supersonic: 0.45, hit: 0.95, bounce: 0.55, bounceGlass: 0.45, soil: 0.85, count: 0.42, go: 0.5, explosion: 0.75, horn: 0.85,
-  overtime: 0.7, tick: 0.18, win: 0.7, loss: 0.6, made: 0.32, missed: 0.34, climb: 0.18, fire: 0.62, menuMove: 0.1, menuChange: 0.14, menuPick: 0.2, menuBack: 0.16,
+  overtime: 0.7, tick: 0.18, win: 0.7, loss: 0.6, made: 0.32, missed: 0.34, climb: 0.18, fire: 0.62, crack: 0.32, chime: 0.23, surge: 0.5, net: 0.85, flap: 0.55, flash: 0.19, menuMove: 0.1, menuChange: 0.14, menuPick: 0.2, menuBack: 0.16,
 };
 
 interface Shape { time: number; level?: number; attack?: number; delay?: number }
@@ -85,10 +85,10 @@ class Builder {
   }
 
   /** The ground that breaks or falls. The numbers are those for turf. */
-  soil(of: 'grains' | 'bits', hz: number, toHz: number, shape: Shape): this {
+  soil(how: 'press' | 'fall', of: 'grains' | 'bits', hz: number, toHz: number, shape: Shape): this {
     const grit = GRIT[this.s.ground ?? 'turf'];
-    const { pitch, level, time } = grit.hit;
-    return this.hiss('bandpass', hz * pitch, toHz * pitch, { ...shape, time: shape.time * time, level: (shape.level ?? 1) * level }, 0.5, grit[of]);
+    const { pitch, time } = grit.hit;
+    return this.hiss('bandpass', hz * pitch, toHz * pitch, { ...shape, time: shape.time * time, level: (shape.level ?? 1) * grit.hit[how] }, 0.5, grit[of]);
   }
 
   /** A held chord of bright waves with its top rolled off, like a stadium horn. */
@@ -125,7 +125,7 @@ const RECIPE: Record<SoundName, (b: Builder) => void> = {
   land: (b) => {
     const v = 0.25 + 0.75 * b.k;
     b.tone('sine', 110 - 30 * b.k, 38, { time: 0.15 + 0.14 * b.k, level: v }).hiss('lowpass', 600, 140, { time: 0.12, level: 0.5 * v })
-      .soil('grains', 750, 320, { time: 0.16 + 0.3 * b.k, level: 1.5 * v * (0.3 + 0.7 * b.k), attack: 0.008 });
+      .soil('press', 'grains', 750, 320, { time: 0.16 + 0.3 * b.k, level: 1.5 * v * (0.3 + 0.7 * b.k), attack: 0.008 });
   },
   landGlass: (b) => {
     const v = 0.25 + 0.75 * b.k;
@@ -159,7 +159,7 @@ const RECIPE: Record<SoundName, (b: Builder) => void> = {
   bounce: (b) => {
     const v = 0.12 + 0.88 * b.k;
     b.tone('sine', 220 - 90 * b.k, 85 - 35 * b.k, { time: 0.12 + 0.18 * b.k, level: v }).hiss('lowpass', 900, 200, { time: 0.07, level: 0.4 * v })
-      .soil('grains', 800, 340, { time: 0.1 + 0.3 * b.k, level: 1.3 * v * b.k, attack: 0.006 });
+      .soil('press', 'grains', 800, 340, { time: 0.1 + 0.3 * b.k, level: 1.3 * v * b.k, attack: 0.006 });
   },
   bounceGlass: (b) => {
     const v = 0.12 + 0.88 * b.k;
@@ -169,8 +169,8 @@ const RECIPE: Record<SoundName, (b: Builder) => void> = {
   // Clods come down over a second or so, the heavy ones first.
   soil: (b) => {
     const v = 0.3 + 0.7 * b.k;
-    b.soil('grains', 900, 420, { time: 0.9 + 0.5 * b.k, level: 1.6 * v, attack: 0.18, delay: 0.12 })
-      .soil('bits', 1300, 1900, { time: 1.4 + 0.6 * b.k, level: 1.5 * v, attack: 0.3, delay: 0.25 });
+    b.soil('fall', 'grains', 900, 420, { time: 0.9 + 0.5 * b.k, level: 1.6 * v, attack: 0.18, delay: 0.12 })
+      .soil('fall', 'bits', 1300, 1900, { time: 1.4 + 0.6 * b.k, level: 1.5 * v, attack: 0.3, delay: 0.25 });
   },
   count: (b) => { b.tone('triangle', 440, 440, { time: 0.22, level: 0.9 }).tone('sine', 880, 880, { time: 0.14, level: 0.3 }); },
   go: (b) => { for (const hz of [880, 1108.7, 1318.5]) b.tone('triangle', hz, hz, { time: 0.6, level: 0.4 }); },
@@ -198,6 +198,36 @@ const RECIPE: Record<SoundName, (b: Builder) => void> = {
       .tone('sine', 82, 40, { time: 0.4, level: 0.6 * v, attack: 0.03 })
       .hiss('bandpass', 2600, 1700, { time: 1.2, level: 0.9 * v, attack: 0.12, delay: 0.1 }, 0.6, 'crackle');
   },
+  // A sharp split, splinters after it, and the falling whistle that runs through a sheet of ice.
+  crack: (b) => {
+    const v = 0.3 + 0.7 * b.k;
+    b.hiss('highpass', 2200, 1500, { time: 0.05, level: 1.2 * v, attack: 0.001 }).tone('sine', 3200, 420, { time: 0.16, level: 0.5 * v, attack: 0.002 })
+      .hiss('bandpass', 1300, 700, { time: 0.13, level: 1.1 * v, attack: 0.001 }, 1.2);
+    for (const [delay, level] of [[0.045, 0.7], [0.075, 0.45], [0.13, 0.55], [0.2, 0.3]]) b.hiss('highpass', 2800 + 900 * level, 2400, { time: 0.03, level: level * v, attack: 0.001, delay });
+  },
+  // Struck glass: a pure tone, with overtones that do not fit it and die first.
+  chime: (b) => {
+    const v = 0.3 + 0.7 * b.k;
+    b.tone('sine', 466.2, 466.2, { time: 0.9, level: v, attack: 0.003 }).tone('sine', 1286, 1286, { time: 0.4, level: 0.4 * v, attack: 0.002 })
+      .tone('sine', 2518, 2518, { time: 0.18, level: 0.2 * v, attack: 0.001 });
+  },
+  surge: (b) => {
+    const v = 0.25 + 0.75 * b.k;
+    b.tone('sawtooth', 116.5, 233.1, { time: 0.42, level: 0.42 * v, attack: 0.05 }).tone('square', 233.1, 466.2, { time: 0.34, level: 0.2 * v, attack: 0.05 })
+      .hiss('bandpass', 900, 3600, { time: 0.4, level: 0.8 * v, attack: 0.06 }, 2.2).hiss('highpass', 4200, 5200, { time: 0.36, level: 0.45 * v, attack: 0.02 }, 0.7, 'crackle');
+  },
+  // The ropes tighten with a jerk, then swing back.
+  net: (b) => {
+    b.hiss('bandpass', 620, 260, { time: 0.22, level: 1.3, attack: 0.012 }, 0.9).hiss('bandpass', 3000, 1500, { time: 0.3, level: 0.7, attack: 0.02 }, 0.7, 'crackle')
+      .hiss('bandpass', 420, 700, { time: 0.4, level: 0.5, attack: 0.16, delay: 0.24 }, 0.9);
+  },
+  // Cloth that cracks like a whip.
+  flap: (b) => {
+    const v = 0.2 + 0.8 * b.k;
+    b.hiss('bandpass', 520, 1500, { time: 0.1, level: 1.1 * v, attack: 0.05 }, 0.9).hiss('bandpass', 1900, 800, { time: 0.09, level: 1.5 * v, attack: 0.002, delay: 0.06 }, 0.8)
+      .tone('sine', 150, 80, { time: 0.09, level: 0.5 * v, delay: 0.06 });
+  },
+  flash: (b) => { b.tone('square', 932.3, 932.3, { time: 0.1, level: 0.6, attack: 0.002 }).tone('sine', 1864.7, 1864.7, { time: 0.12, level: 0.5, attack: 0.002 }); },
   menuMove: (b) => { b.tone('sine', 620, 620, { time: 0.05 }); },
   menuChange: (b) => { b.tone('triangle', 520, 700, { time: 0.07 }); },
   menuPick: (b) => { b.tone('triangle', 520, 520, { time: 0.08 }).tone('triangle', 784, 784, { time: 0.14, delay: 0.05 }); },

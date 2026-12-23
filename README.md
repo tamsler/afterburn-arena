@@ -44,7 +44,7 @@ These are the defaults. Choose **Controls** in the main menu or the pause menu t
 
 ## Arenas
 
-Choose **Arena** in the settings, also during a paused match: **Neon** (a stadium at night), **Daylight** (turf under a blue sky), **Dunes** (sand in the evening) or **Aurora** (snow under northern lights). Each has its own goals, which react to shots and put on a show when someone scores. Arenas only look different: size, grip, boost pads and bots are the same.
+Choose **Arena** in the settings, also during a paused match: **Neon** (a stadium at night), **Daylight** (turf under a blue sky), **Dunes** (sand in the evening) or **Aurora** (snow under northern lights). Each has its own goals, which react to shots and put on a show when someone scores. Arenas only look and sound different: size, grip, boost pads and bots are the same.
 
 ## Your car
 
@@ -78,7 +78,7 @@ Every push to `main` runs the tests, builds the game and publishes it to GitHub 
 | `src/replay` | Recording and playing back goals. |
 | `src/render` | Three.js scene, effects and cameras. The goals of each arena are in `goals`. |
 | `src/looks.ts` | What a player can choose for their car, as plain data. The bodies are drawn in `src/render/car`, the trails in `effects.ts` and the explosions in `blasts.ts`. |
-| `src/audio` | All sound, made in code. Loudness is set in `LEVEL`, `CAR_LEVEL` and `CROWD_LEVEL`. |
+| `src/audio` | All sound, made in code. Loudness is set in `LEVEL`, `CAR_LEVEL` and `CROWD_LEVEL`, what each ground sounds like in `grit.ts`, and what is heard after a goal in `shows.ts`. |
 | `src/ui` | Menus and in-match display. |
 | `scripts` | What GitHub runs to release a version. |
 | `openspec` | Specs and change plans. |

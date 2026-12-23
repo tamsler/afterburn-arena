@@ -43,6 +43,10 @@ export interface Noises {
   sand: AudioBuffer;
   /** Fine grains that hit something. */
   spray: AudioBuffer;
+  /** Short creaks: grains that follow each other so quickly that they have a pitch. */
+  snow: AudioBuffer;
+  /** Soft lumps that hit something. */
+  lumps: AudioBuffer;
 }
 
 export function makeNoises(ctx: BaseAudioContext, random: () => number): Noises {
@@ -65,6 +69,23 @@ export function makeNoises(ctx: BaseAudioContext, random: () => number): Noises 
       for (let i = 0; i < length; i++) data[(start + i) % data.length] += (random() * 2 - 1) * level * (1 - i / length) ** 3;
     }
   };
+  /** Packed snow sticks and slips a few hundred times a second, and each slip rings a little. */
+  const creaks = (perSecond: number) => (data: Float32Array) => {
+    for (let n = Math.round((data.length / ctx.sampleRate) * perSecond); n > 0; n--) {
+      let at = random() * data.length;
+      const gap = ctx.sampleRate / (170 + 260 * random());
+      const slips = 5 + Math.floor(random() * 14);
+      const ring = ((900 + 1500 * random()) / ctx.sampleRate) * Math.PI * 2;
+      const level = 0.25 + 0.75 * random() ** 2;
+      const length = 0.004 * ctx.sampleRate;
+      for (let k = 0; k < slips; k++) {
+        const swell = Math.sin(((k + 1) / (slips + 1)) * Math.PI);
+        const start = Math.floor(at);
+        for (let i = 0; i < length; i++) data[(start + i) % data.length] += (0.7 * Math.sin(ring * i) + 0.6 * (random() * 2 - 1)) * level * swell * (1 - i / length) ** 3;
+        at += gap * (0.85 + 0.3 * random());
+      }
+    }
+  };
   // What only some arenas need is made when it is first asked for, so that sound starts without a pause.
   const made: Partial<Noises> = {};
   return {
@@ -73,6 +94,8 @@ export function makeNoises(ctx: BaseAudioContext, random: () => number): Noises 
     crackle: buffer(4.3, grains(110, 0.004, 0.03)),
     patter: buffer(6.1, grains(16, 0.003, 0.014)),
     get sand() { return made.sand ??= buffer(3.7, grains(1500, 0.0008, 0.004, 0.8)); },
+    get snow() { return made.snow ??= buffer(4.7, creaks(26)); },
+    get lumps() { return made.lumps ??= buffer(5.9, grains(14, 0.012, 0.035)); },
     get spray() { return made.spray ??= buffer(5.3, grains(130, 0.0008, 0.003, 0.9)); },
   };
 }
