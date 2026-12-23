@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { notes } from '../scripts/notes';
 import { COMMIT, NOTES_URL, VERSION } from '../src/version';
@@ -10,7 +10,8 @@ describe('version', () => {
     expect(VERSION).toBe(JSON.parse(read('package.json')).version);
     expect(VERSION).toMatch(/^\d+\.\d+\.\d+$/);
     expect(NOTES_URL.endsWith(`/v${VERSION}`)).toBe(true);
-    expect(COMMIT).toMatch(/^([0-9a-f]{7,})?$/);
+    // Without Git, for example in a downloaded archive, there is no commit to name.
+    expect(COMMIT).toMatch(existsSync(new URL('../.git', import.meta.url)) ? /^[0-9a-f]{7,}$/ : /^$/);
   });
 
   // The release on GitHub is made from this text, after the site is already live.
@@ -29,5 +30,6 @@ describe('release notes', () => {
     expect(notes(log, '1.1')).toBeNull();
     expect(notes(log, '2.0.0')).toBeNull();
     expect(notes(log, '1.0.0')).toBeNull();
+    expect(notes('## 1.0.0', '1.0.0')).toBeNull();
   });
 });

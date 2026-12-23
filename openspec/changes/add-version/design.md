@@ -45,5 +45,5 @@ Only this job gets `contents: write`. It installs no packages and runs no code f
 ## Risks / Trade-offs
 
 - [A change is published without a new number] → `AGENTS.md` asks for it, and the commit in the tooltip still tells builds apart.
-- [The site is live but creating the release fails] → The job can be run again by itself, because it only acts when the release is missing.
+- [The site is live but creating the release fails] → The job can be run again by itself, because it only acts when the release is missing. GitHub refuses if a later push has changed the workflow files in the meantime. Then the next version gets the next release, or the owner creates the missing one by hand.
 - [The build differs between computers because it contains the commit] → It is the commit that was built, so a local build of the same commit still matches the live one.

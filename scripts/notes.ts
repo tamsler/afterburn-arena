@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 export function notes(changelog: string, version: string): string | null {
   const sections = changelog.split(/^## /m).slice(1);
   const found = sections.find((s) => s.split('\n', 1)[0].trim() === version);
-  return found?.slice(found.indexOf('\n')).trim() || null;
+  return found?.split('\n').slice(1).join('\n').trim() || null;
 }
 
 if (import.meta.main) {
