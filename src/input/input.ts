@@ -52,6 +52,7 @@ export class Input {
   private readonly pad: GamepadReader;
   private readonly jump = new PressLatch();
   private mouseBoost = false;
+  private padIndex = -1;
   private current: Omit<ControlInput, 'jump'> = neutralInput();
   private waiting: Capture | null = null;
   /** Keys that were captured and do nothing until they are let go. */
@@ -132,10 +133,15 @@ export class Input {
     const menuKey = MENU_KEYS[e.code];
     if (!menuKey && !this.keyboard.actions(e.code).length) return;
     this.use('keyboard');
-    if (menuKey && this.on.menu(menuKey, e.repeat)) { e.preventDefault(); return; }
+    if (menuKey && this.on.menu(menuKey, e.repeat)) {
+      // It does nothing else now, but drives if it is still held when play goes on.
+      this.keyboard.press(e.code, e.repeat);
+      e.preventDefault();
+      return;
+    }
     e.preventDefault();
-    if (e.code === 'Enter' && !e.repeat) this.on.skip();
     for (const action of this.keyboard.press(e.code, e.repeat)) this.act(action);
+    if (menuKey === 'confirm' && !e.repeat) this.on.skip();
   }
 
   private act(action: Action): void {
@@ -152,6 +158,8 @@ export class Input {
     const pad = pads.find((p) => p && p.connected && p.mapping === 'standard') ?? pads.find((p) => p?.connected);
     this.padConnected = !!pad;
     if (pad) {
+      if (pad.index !== this.padIndex) this.pad.rest();
+      this.padIndex = pad.index;
       const fresh = this.pad.pressed(pad);
       if (fresh.buttons.length || fresh.firm.length || this.pad.moved(pad)) this.use('gamepad');
       if (fresh.buttons.length) this.on.padPress();

@@ -336,16 +336,17 @@ test('follows a change of the display, and frees what a change of quality replac
   });
   expect(await size()).toBeCloseTo(before / 2, 1);
 
-  const memory = () => page.evaluate(async () => {
+  // The buffers of repeated shapes are freed only when the shape itself is told to go.
+  const freed = await page.evaluate(() => {
+    type Shape = { dispose(): void; addEventListener(type: 'dispose', f: () => void): void; material: unknown };
     const { world } = window.game;
-    for (const q of ['low', 'high'] as const) {
-      world.setQuality(q);
-      await new Promise((r) => setTimeout(r, 250));
-    }
-    const { renderer } = world as unknown as { renderer: { info: { memory: object; programs: unknown[] } } };
-    return { ...renderer.info.memory, programs: renderer.info.programs.length };
+    const parts = world as unknown as { arena: { crowd: Shape }; effects: { chunkMesh: Shape } };
+    const { material } = parts.arena.crowd;
+    const gone: string[] = [];
+    parts.arena.crowd.addEventListener('dispose', () => gone.push('crowd'));
+    parts.effects.chunkMesh.addEventListener('dispose', () => gone.push('chunks'));
+    world.setQuality('low');
+    return { gone: gone.sort(), same: parts.arena.crowd.material === material };
   });
-  const first = await memory();
-  await memory();
-  expect(await memory()).toEqual(first);
+  expect(freed).toEqual({ gone: ['chunks', 'crowd'], same: true });
 });

@@ -4,7 +4,7 @@ import { Input, type InputHandlers } from '../src/input/input';
 
 /** Just enough of a browser to press keys and buttons. */
 let win: EventTarget;
-let pads: { connected: boolean; mapping: string; axes: number[]; buttons: { pressed: boolean; value: number }[] }[];
+let pads: { index: number; connected: boolean; mapping: string; axes: number[]; buttons: { pressed: boolean; value: number }[] }[];
 let called: string[];
 let menuOpen: boolean;
 let input: Input;
@@ -17,7 +17,7 @@ const frame = () => { input.poll(1 / 60); return input.step(); };
 const settle = () => { for (let i = 0; i < 20; i++) frame(); return frame(); };
 const button = (i: number, value: number) => { pads[0].buttons[i] = { pressed: value > 0.1, value }; };
 const plugIn = (axes = [0, 0, 0, 0]) => {
-  pads = [{ connected: true, mapping: 'standard', axes, buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }];
+  pads = [{ index: 0, connected: true, mapping: 'standard', axes, buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }];
 };
 
 beforeEach(() => {
@@ -50,6 +50,17 @@ describe('held keys', () => {
     send('mouseup', { button: 0 });
     up('KeyW');
     expect(frame()).toMatchObject({ throttle: 0, boost: false });
+  });
+
+  it('drive after a menu closes, even if they were first pressed in it', () => {
+    menuOpen = true;
+    key('KeyW'); key('Space');
+    expect(called).toEqual([]);
+    menuOpen = false;
+    input.clear();
+    expect(settle()).toMatchObject({ throttle: 1, jump: false });
+    up('KeyW');
+    expect(frame().throttle).toBe(0);
   });
 
   it('do not carry a jump over', () => {
@@ -86,6 +97,15 @@ describe('the device in use', () => {
     expect(called).not.toContain('gamepad');
   });
 
+  it('stays the keyboard when another worn gamepad takes the place of the first', () => {
+    plugIn();
+    frame();
+    plugIn([0.3, 0, 0, 0]);
+    pads[0].index = 1;
+    frame(); frame();
+    expect(input.device).toBe('keyboard');
+  });
+
   it('becomes the gamepad when its stick is pushed, however slowly', () => {
     plugIn([0.1, 0, 0, 0]);
     frame();
@@ -115,6 +135,18 @@ describe('the device in use', () => {
 });
 
 describe('skipping', () => {
+  it('works with jump and with the confirm keys, wherever jump is', () => {
+    bindings.setKey('jump', 'KeyT');
+    for (const code of ['KeyT', 'Space', 'Enter']) {
+      called = [];
+      key(code); up(code);
+      expect(called, code).toEqual(['skip']);
+    }
+    called = [];
+    key('Space'); key('Space', { repeat: true });
+    expect(called).toEqual(['skip']);
+  });
+
   it('works with jump and with the confirm button, wherever jump is', () => {
     plugIn();
     frame();
