@@ -39,5 +39,5 @@ The replay SHALL use its own camera angles, slow down around the shot and the go
 The player SHALL be able to skip a replay at any time.
 
 #### Scenario: Skip
-- **WHEN** the player presses jump or confirm during a replay
+- **WHEN** the player presses jump, on whatever control it is, or Enter during a replay
 - **THEN** the replay ends and the next kickoff begins

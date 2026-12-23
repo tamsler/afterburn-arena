@@ -135,30 +135,24 @@ describe('the device in use', () => {
 });
 
 describe('skipping', () => {
-  it('works with jump and with the confirm keys, wherever jump is', () => {
+  it('stays on jump, wherever that is, and on Enter', () => {
     bindings.setKey('jump', 'KeyT');
-    for (const code of ['KeyT', 'Space', 'Enter']) {
+    for (const code of ['KeyT', 'Enter']) {
       called = [];
-      key(code); up(code);
+      key(code); key(code, { repeat: true }); up(code);
       expect(called, code).toEqual(['skip']);
     }
     called = [];
-    key('Space'); key('Space', { repeat: true });
-    expect(called).toEqual(['skip']);
-  });
+    key('Space');
+    expect(called).toEqual([]);
 
-  it('works with jump and with the confirm button, wherever jump is', () => {
     plugIn();
     frame();
     bindings.setButton('jump', 3);
-    for (const i of [0, 3]) {
-      called = [];
-      button(i, 1); frame(); button(i, 0); frame();
-      expect(called, `button ${i}`).toContain('skip');
-    }
+    button(3, 1); frame(); button(3, 0); frame();
+    expect(called).toContain('skip');
     called = [];
-    menuOpen = true;
-    button(0, 1); frame();
+    button(0, 1); frame(); button(0, 0); frame();
     expect(called).not.toContain('skip');
   });
 });

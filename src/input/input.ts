@@ -19,7 +19,7 @@ export interface InputHandlers {
   device(device: Device): void;
   /** The window lost focus or was hidden. */
   blur(): void;
-  /** Jump or confirm was pressed, for skipping replays. */
+  /** Jump or Enter was pressed, for skipping replays. Space and A may do something else during play. */
   skip(): void;
 }
 
@@ -141,7 +141,7 @@ export class Input {
     }
     e.preventDefault();
     for (const action of this.keyboard.press(e.code, e.repeat)) this.act(action);
-    if (menuKey === 'confirm' && !e.repeat) this.on.skip();
+    if (e.code === 'Enter' && !e.repeat) this.on.skip();
   }
 
   private act(action: Action): void {
@@ -175,8 +175,6 @@ export class Input {
           if (key && this.on.menu(key)) continue;
           const action = this.bindings.onButton(button);
           if (action) this.act(action);
-          // The button that confirms also skips a replay, wherever jump is.
-          if (key === 'confirm') this.on.skip();
         }
         for (const direction of fresh.stick) this.on.menu(direction);
       }
