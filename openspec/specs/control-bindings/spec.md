@@ -73,7 +73,7 @@ Nose down and nose up SHALL start on the keys for driving forward and reversing.
 - **THEN** S tips the nose down and W raises it, while W still drives forward
 
 ### Requirement: Fixed controls
-Some controls SHALL work whatever the player has chosen: arrow keys, W, A, S, D, Enter, Space and Esc in menus, Esc to pause, and on a gamepad the D-pad, left stick, A and B in menus and the left stick for steering and pitch. During play the arrow keys SHALL also drive and steer, and the left mouse button SHALL also boost, except that an arrow key assigned to an action does only that. The Controls screen SHALL show these second keys next to the chosen ones.
+Some controls SHALL work whatever the player has chosen: arrow keys, W, A, S, D, Enter, Space and Esc in menus, Esc to pause, and on a gamepad the D-pad, left stick, A and B in menus and the left stick for steering and pitch. During play the arrow keys SHALL also drive and steer, and the left mouse button SHALL also boost, except that an arrow key assigned to an action does only that. The Controls screen SHALL show or mention them.
 
 #### Scenario: Finding the way back
 - **WHEN** the player has changed every control and wants to undo it

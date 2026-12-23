@@ -70,7 +70,7 @@ const LABEL: { [K in keyof Settings]: (v: Settings[K]) => string } = {
 const ROWS = Object.keys(ACTIONS) as Action[];
 const DEVICES = ['keyboard', 'gamepad'] as const;
 const RESET = 'Reset to defaults';
-const NOTE = 'To flip, hold a direction and press jump in the air. The left mouse button also boosts. On a gamepad, hold powerslide in the air to roll with the stick.';
+const NOTE = 'To change a key, select it with Enter or a click, then press the new one. To flip, hold a direction and jump in the air. The left mouse button also boosts. On a gamepad, hold powerslide in the air to roll.';
 
 /** Only for the mouse: a key pressed on it would also choose the row in focus. */
 const VERSION_LINK = `<a class="version" href="${NOTES_URL}" target="_blank" rel="noopener" tabindex="-1" title="What is new${COMMIT && ` (build ${COMMIT})`}">v${VERSION}</a>`;
@@ -271,11 +271,11 @@ export class Menu {
 
   private cell(a: Action, d: Device): string {
     if (d === 'gamepad' && !hasButton(a)) return `<span class="fixed">${ACTIONS[a].pad}</span>`;
-    return `<button type="button" tabindex="-1" data-device="${d}" data-name="${a}" data-of="${d}"></button>${d === 'keyboard' ? `<span class="also" data-also="${a}"></span>` : ''}`;
+    return `<button type="button" tabindex="-1" data-device="${d}" data-name="${a}" data-of="${d}"${d === 'keyboard' ? ` aria-describedby="also-${a}"` : ''}></button>${d === 'keyboard' ? `<span class="also" id="also-${a}" data-also="${a}"></span>` : ''}`;
   }
 
   /** Write the names of controls, also after they changed elsewhere. A key can carry any character, so they are set as text and never as HTML. */
-  name(): void {
+  private name(): void {
     this.root.querySelectorAll<HTMLElement>('[data-name]').forEach((e) => {
       e.textContent = this.bindings.label(e.dataset.of as Device, e.dataset.name as Action);
     });
@@ -286,6 +286,14 @@ export class Menu {
     this.root.querySelectorAll<HTMLElement>('[data-play]').forEach((e) => {
       e.textContent = usedByMenus(this.bindings, e.dataset.play as Device, 'mute') ? ' during play' : '';
     });
+  }
+
+  /** The controls were changed in another tab, so what this screen last said about them is out of date. */
+  refresh(): void {
+    this.name();
+    if (this.screen !== 'controls' || this.waiting) return;
+    this.say(NOTE);
+    this.ask(false);
   }
 
   private say(text: string): void { this.root.querySelector('.status')!.textContent = text; }
@@ -340,8 +348,14 @@ export class Menu {
       this.name();
       this.say('All controls are back to their defaults.');
     }
-    this.sure = !this.sure;
-    this.root.querySelector(`button[data-row="${this.index}"]`)!.textContent = this.sure ? 'Press again to reset' : RESET;
+    this.ask(!this.sure);
+  }
+
+  /** Whether the next press of the reset button resets. */
+  private ask(sure: boolean): void {
+    this.sure = sure;
+    const i = this.rows.findIndex((r) => r.label === RESET);
+    this.root.querySelector(`button[data-row="${i}"]`)!.textContent = sure ? 'Press again to reset' : RESET;
   }
 
   private row(r: Row, i: number): string {

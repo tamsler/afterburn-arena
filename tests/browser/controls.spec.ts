@@ -229,14 +229,33 @@ test('keeps two open tabs in step, and shows the arrows that drive as well', asy
   await page.bringToFront();
   await expect(cell(page, 'forward')).toHaveText('Up arrow');
   expect(await shown(page)).toEqual(['Up arrow', 'Left arrow']);
-  // A change here keeps the ones from the other tab.
+  // A change here keeps the ones from the other tab, which forgets what it said and asked before.
+  const reset = second.locator('button', { hasText: /reset/i });
+  await second.bringToFront();
+  await reset.click();
+  await expect(reset).toHaveText('Press again to reset');
+  await page.bringToFront();
   await assign(page, 'camera', 'KeyC');
   await second.bringToFront();
   await expect(cell(second, 'camera')).toHaveText('C');
+  await expect(reset).toHaveText('Reset to defaults');
+  await expect(second.locator('.status')).not.toContainText('is now on');
   await second.reload();
   await second.getByRole('button', { name: 'Controls' }).click();
   await expect(cell(second, 'camera')).toHaveText('C');
   await expect(cell(second, 'forward')).toHaveText('Up arrow');
+});
+
+test('never covers a key with the one that works as well', async ({ page }) => {
+  await page.setViewportSize({ width: 640, height: 720 });
+  await open(page);
+  await assign(page, 'pause', 'ShiftRight');
+  const gap = await page.evaluate(() => {
+    const button = document.querySelector('.keys button[data-name=pause][data-of=keyboard]')!;
+    const inner = button.getBoundingClientRect().right - parseFloat(getComputedStyle(button).paddingRight);
+    return document.querySelector('[data-also=pause]')!.getBoundingClientRect().left - inner;
+  });
+  expect(gap).toBeGreaterThanOrEqual(0);
 });
 
 test('shows the character printed on the key', async ({ page }) => {

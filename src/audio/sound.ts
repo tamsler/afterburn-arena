@@ -96,6 +96,8 @@ export class Sound {
 
   /** Call after a setting changed. A crowd volume is played for a moment, so it can be judged. */
   changed(key: keyof Settings): void {
+    // At once, since a pause would hide a change of arena that is taken back.
+    if (key === 'arena') this.after.stop();
     if (!this.rig) return;
     this.setVolumes(this.rig);
     if (key !== 'crowd' || !this.running) return;

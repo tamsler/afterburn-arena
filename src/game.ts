@@ -97,7 +97,7 @@ export class Game {
     window.addEventListener('storage', (e) => {
       if (e.key !== CONTROLS_KEY) return;
       this.bindings.adopt(e.newValue);
-      this.menu.name();
+      this.menu.refresh();
     });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     this.menu.setDevice('keyboard');

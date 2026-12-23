@@ -168,7 +168,7 @@ export class Bindings {
   adopt(stored: string | null): void {
     try {
       const saved = JSON.parse(stored ?? 'null');
-      if (!saved) return;
+      if (!saved?.keys || !saved.pad) return;
       this.reset();
       this.restore(saved);
     } catch { /* Damaged: keep what is in use. */ }

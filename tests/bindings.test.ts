@@ -151,7 +151,7 @@ describe('another tab', () => {
     other.save();
     b.adopt(stored);
     expect([b.key('forward'), b.key('noseDown'), b.key('camera')]).toEqual(['ArrowUp', 'ArrowUp', 'KeyL']);
-    for (const bad of [null, 'null', '{', '']) b.adopt(bad);
+    for (const bad of [null, 'null', '{', '', '{}', '[]', '5', 'true', '{"keys":null}']) b.adopt(bad);
     expect(b.key('forward')).toBe('ArrowUp');
   });
 });

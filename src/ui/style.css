@@ -140,6 +140,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #02030a; }
 #menu .keys td { position: relative; }
 .keys .also { position: absolute; right: 14px; top: 50%; translate: 0 -50%; color: var(--dim); font-size: 14px; pointer-events: none; }
 .keys button.waiting + .also { display: none; }
+.keys button.focus + .also { color: var(--ink); }
+.keys button:not(.waiting):has(+ .also:not(:empty)) { padding-right: 62px; }
 .keys tr.focus { background: rgba(140, 170, 230, 0.13); }
 .keys button.focus { border-color: #fff; background: rgba(60, 90, 170, 0.75); }
 .keys button.waiting { color: #10131f; background: #ffd76a; border-color: #ffd76a; }

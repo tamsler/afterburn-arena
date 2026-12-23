@@ -200,7 +200,7 @@ test('plays the show of the Dunes goal in step with the picture, through a pause
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => (window as unknown as { seen: { name: string }[] }).seen.filter((s) => s.name === 'fire').length === 2, undefined, { timeout: 5000 });
   const [climb, first, second] = await seen();
-  // The slow motion of a live goal bends neither the show nor the horn.
+  // The slow motion of a live goal does not bend the show.
   expect(climb.rate).toBe(1);
   expect(Math.abs(first.age - 11.26 / 13)).toBeLessThan(0.06);
   expect(Math.abs(second.age - first.age - 0.8)).toBeLessThan(0.06);
@@ -236,16 +236,20 @@ test('drops the rest of a show at a change of arena, a new shot and a kickoff', 
     expect(await left(), end).toBe(0);
     expect(await drawn(), end).toBe(false);
   }
-  await tell(goal);
-  await page.keyboard.press('Escape');
-  await page.locator('button', { hasText: 'Settings' }).click();
-  await page.locator('[data-key=arena] [data-step="1"]').click();
-  await page.keyboard.press('Escape');
-  await page.keyboard.press('Escape');
-  await page.waitForFunction(() => !window.game.paused);
-  await page.waitForTimeout(100);
-  expect(await left()).toBe(0);
-  expect(await drawn()).toBe(false);
+  // Another arena, and one that is taken back before play goes on.
+  for (const steps of [[1], [1, -1]]) {
+    await tell(goal);
+    expect(await left()).toBeGreaterThan(0);
+    await page.keyboard.press('Escape');
+    await page.locator('button', { hasText: 'Settings' }).click();
+    for (const s of steps) await page.locator(`[data-key=arena] [data-step="${s}"]`).click();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !window.game.paused);
+    await page.waitForTimeout(100);
+    expect(await left(), String(steps)).toBe(0);
+    expect(await drawn(), String(steps)).toBe(false);
+  }
 });
 
 test('gives the cars new voices when the ground changes, and only then', async ({ page }) => {
