@@ -69,7 +69,7 @@ Sound SHALL stop while the match is paused, and SHALL slow down and drop in pitc
 
 #### Scenario: Pausing
 - **WHEN** the player pauses, or the game loses focus during a match
-- **THEN** all arena sounds stop, and they continue when the match resumes
+- **THEN** all arena sounds fall silent, and engines, boost, tires and the crowd are heard again when the match resumes. A short sound that had begun, such as an explosion, does not have to finish
 
 #### Scenario: Slow-motion replay
 - **WHEN** a replay slows down around the goal
