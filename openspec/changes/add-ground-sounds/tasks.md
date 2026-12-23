@@ -13,8 +13,8 @@
 ## 3. Checks
 
 - [x] 3.1 Add every new sound to the listening page, and verify that nothing distorts when all of them are heard with everything else
-- [ ] 3.2 Run all unit tests, and all browser tests in Chrome, Firefox and WebKit, and compare frame time with the published version
-- [ ] 3.3 Have a different model review the changes against the spec, and verify each finding is fixed or explained
+- [x] 3.2 Run all unit tests, and all browser tests in Chrome, Firefox and WebKit, and compare frame time with the published version
+- [x] 3.3 Have a different model review the changes against the spec, and verify each finding is fixed or explained
 - [ ] 3.4 Have the user listen while playing, and adjust until they approve the sound
 
 ## Workflow follow-up

@@ -58,13 +58,22 @@ const lab = {
   car: (c: Parameters<typeof car>[0], rate = 1, soil?: Soil) => measure(1.5, (ctx, noise) => {
     new CarVoice(ctx, ctx.destination, noise).update(car(c), CENTER, rate, soil);
   }, 0.75),
-  /** A car that tears the turf, is demolished and comes back half a second later, measured from then on. */
+  /** A car that tears the turf, is demolished and comes back a moment later, measured from then on. */
   comeback: () => measure(1.6, (ctx, noise) => {
-    const voice = new CarVoice(ctx, ctx.destination, noise);
+    // Nothing can be done halfway through a rendering in every browser, so give each change its time in advance.
+    let now = 0;
+    const planned = new Proxy(ctx, { get: (real, key) => {
+      if (key === 'currentTime') return now;
+      const value = Reflect.get(real, key, real) as unknown;
+      return typeof value === 'function' ? value.bind(real) : value;
+    } });
+    const voice = new CarVoice(planned, ctx.destination, noise);
     const quiet = { tear: 0, flame: 0 };
     voice.update(car(), CENTER, 1, { tear: 1, flame: 0 });
-    void ctx.suspend(0.5).then(() => { voice.update(car({ demolished: true }), CENTER, 1, quiet); return ctx.resume(); });
-    void ctx.suspend(1).then(() => { voice.update(car(), CENTER, 1, quiet); return ctx.resume(); });
+    now = 0.9;
+    voice.update(car({ demolished: true }), CENTER, 1, quiet);
+    now = 1;
+    voice.update(car(), CENTER, 1, quiet);
   }, 1),
   /** The crowd after `seconds` of the given danger, with an optional reaction at the start. */
   crowd: (threat: number, reaction = 0, settle = 3) => measure(2, (ctx, noise) => {
