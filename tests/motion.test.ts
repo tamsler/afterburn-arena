@@ -39,6 +39,14 @@ describe('how a body moves', () => {
     expect(Math.max(...s.filter((f) => f.t > 1.5 && f.t < 2.2).map((f) => f.pitch))).toBeGreaterThan(0.05);
   });
 
+  it('drives the wheels forward while boosting, even with reverse held', () => {
+    const s = drive(60, 1.5, (t) => ({ throttle: t < 0.7 ? 1 : -1, boost: true }));
+    const late = s.filter((f) => f.t > 0.75 && f.c.boosting);
+    expect(late.length).toBeGreaterThan(8);
+    expect(late.at(-1)!.c.throttle).toBe(-1);
+    for (const f of late) for (const speed of [f.front, f.rear]) expect(speed).toBeGreaterThan(f.c.vel.z - 0.5);
+  });
+
   it('leans out of a turn, to either side', () => {
     const lean = (steer: number) => drive(60, 2.5, (t) => ({ throttle: 1, boost: true, steer: t > 1.5 ? steer : 0 })).at(-1)!;
     const [right, left] = [lean(1), lean(-1)];

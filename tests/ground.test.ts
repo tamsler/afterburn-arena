@@ -175,6 +175,35 @@ describe('marks', () => {
     expect(pieces(ground).length).toBe(all);
   });
 
+  it('do not join up across a kickoff or when a car is moved', () => {
+    const [frames, moved] = [after(SLIDE).slice(20, 60), after(SLIDE).slice(60, 80)];
+    const longest = (between: (g: Ground) => void, shift: number) => {
+      const ground = new Ground(arena, LIMITS);
+      watch(frames, ground);
+      between(ground);
+      watch(moved.map((f) => ({ ...f, cars: f.cars.map((c) => ({ ...c, pos: { ...c.pos, x: c.pos.x + shift } })) })), ground);
+      return Math.max(...pieces(ground).map((p) => Math.hypot(p.bx - p.ax, p.bz - p.az)));
+    };
+    expect(longest((g) => g.settle(), 3)).toBeLessThan(1);
+    expect(longest(() => {}, 15)).toBeLessThan(1);
+  });
+
+  it('are kept when the quality changes, the newest ones first', () => {
+    const ground = new Ground(arena, { ...LIMITS, marks: 250 });
+    const frames = drive([...SLIDE, [1, { throttle: 1, steer: -1, slide: true }]]);
+    watch(frames, ground);
+    const all = pieces(ground).sort((a, b) => a.made - b.made);
+    expect(all.length).toBe(250);
+    for (const marks of [60, 5000]) {
+      const other = new Ground(arena, { ...LIMITS, marks });
+      other.marks.adopt(ground.marks);
+      expect(pieces(other).map((p) => p.made)).toEqual(all.slice(-marks).map((p) => p.made));
+      watch(frames.slice(-30), other); // a replay still adds nothing
+      expect(pieces(other).length).toBe(Math.min(250, marks));
+      expect(other.marks.count).toBe(Math.min(250, marks));
+    }
+  });
+
   it('stay for the next kickoff, and are gone in a new match', () => {
     const ground = new Ground(arena, LIMITS);
     const frames = drive(SLIDE);
@@ -265,13 +294,13 @@ describe('strikes on the ground', () => {
   const bounce = (strength: number, pos = v3(0, 0, 0), normal = up): (() => SimEvent) => () => ({ type: 'bounce', strength, pos, normal });
 
   it('throw up more the harder they are', () => {
-    for (const of of [land, bounce]) {
-      const [soft, firm, hard] = [effect(of(2)), effect(of(9)), effect(of(20))];
+    for (const [of, medium] of [[land, 8], [bounce, 15]] as const) {
+      const [soft, firm, hard] = [effect(of(2)), effect(of(medium)), effect(of(26))];
       expect(soft.dust + soft.clods).toBe(0);
       expect(firm.dust).toBeGreaterThan(3);
       expect(hard.dust).toBeGreaterThan(firm.dust);
       expect(hard.clods).toBeGreaterThan(firm.clods);
-      expect(effect(of(20), { rate: 0.35 }).dust).toBeLessThan(hard.dust * 0.6);
+      expect(effect(of(26), { rate: 0.35 }).dust).toBeLessThan(hard.dust * 0.6);
     }
   });
 
@@ -305,6 +334,8 @@ describe('strikes on the ground', () => {
     expect(low.patches[0]).toMatchObject({ ax: 3, bx: 3 });
     expect(low.clods).toBeGreaterThan(100);
     expect(demo(6)).toMatchObject({ dust: 0, clods: 0, patches: [] });
+    const curve = effect(() => ({ type: 'demo', car: 0, by: 1, pos: v3(38.8, 1.55, 0), vel: v3() }));
+    expect(curve).toMatchObject({ dust: 0, clods: 0, patches: [] });
   });
 
   it('scorch the floor once, however often a replay shows it', () => {

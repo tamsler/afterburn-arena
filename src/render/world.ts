@@ -153,7 +153,9 @@ export class World {
     this.quality = quality;
     this.arena.setCrowd(QUALITY[quality].crowd);
     this.buildComposer();
+    const before = this.effects;
     if (this.seats.length) this.buildCars(this.seats);
+    if (before) this.effects?.keepFloor(before);
   }
 
   /** Show a car for each seat. A rematch keeps the cars it has, so that nothing is rebuilt at kickoff. */
@@ -201,8 +203,8 @@ export class World {
 
   clearBallTrail(): void { this.effects?.clearBall(); }
 
-  /** Take back the celebration of a goal that was only a preview. */
-  calm(): void { this.arena.calm(); }
+  /** Take back a goal that was only a preview: the celebration, and what it did to the floor. */
+  calm(): void { this.arena.calm(); this.effects?.cleanFloor(); }
 
   clearEffects(): void { this.effects?.clear(); this.pulse = 0; this.flash.setRGB(0, 0, 0); }
 

@@ -105,6 +105,8 @@ export class CarMotion {
 
   private spin(c: CarFrame, local: Vec3, dt: number): void {
     const ground = local.z;
+    // On the ground, boost drives the wheels forward whatever the pedals say.
+    const throttle = c.boosting ? 1 : c.throttle;
     if (!this.rolling) this.frontSpeed = this.rearSpeed = ground;
     this.rolling = true;
     let [front, rear] = [ground, ground];
@@ -117,13 +119,13 @@ export class CarMotion {
       rearGrip = 5;
     } else if (c.sliding && Math.abs(local.x) > 1.5) {
       // Sideways: spinning with throttle, locked without.
-      rear = Math.abs(c.throttle) > 0.1 ? ground + Math.sign(c.throttle) * (4 + Math.min(14, Math.abs(local.x) * 0.9)) : ground * 0.2;
-    } else if (c.throttle * ground < -2) {
+      rear = Math.abs(throttle) > 0.1 ? ground + Math.sign(throttle) * (4 + Math.min(14, Math.abs(local.x) * 0.9)) : ground * 0.2;
+    } else if (throttle * ground < -2) {
       // Braking hard: all wheels turn slower than the ground passes.
       front = ground * 0.45;
       rear = ground * 0.35;
-    } else if (c.throttle * ground >= -0.5 && Math.abs(c.throttle) > 0.1) {
-      rear += c.throttle * 9 * Math.max(0, 1 - Math.abs(ground) / TOP_START);
+    } else if (throttle * ground >= -0.5 && Math.abs(throttle) > 0.1) {
+      rear += throttle * 9 * Math.max(0, 1 - Math.abs(ground) / TOP_START);
     }
     this.frontSpeed += (front - this.frontSpeed) * (1 - Math.exp(-dt * frontGrip));
     this.rearSpeed += (rear - this.rearSpeed) * (1 - Math.exp(-dt * rearGrip));

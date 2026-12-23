@@ -66,7 +66,7 @@ const LIT = /* glsl */ `
     vec3 sum = vec3(0.0);
     for (int i = 0; i < ${MAX_GLOWS}; i++) {
       float d = distance(p, uGlowPos[i].xyz) / uGlowPos[i].w;
-      sum += uGlowColor[i] / (1.0 + 7.0 * d * d) * smoothstep(1.6, 0.2, d);
+      sum += uGlowColor[i] / (1.0 + 7.0 * d * d) * (1.0 - smoothstep(0.2, 1.6, d));
     }
     return sum;
   }`;
@@ -241,8 +241,25 @@ export class Marks {
   /** How many pieces are on the floor at the moment shown. */
   get count(): number {
     let n = 0;
-    for (let i = 0; i < this.filled; i++) if (this.data.array[i * 16 + 12] <= this.uniforms.uNow.value) n++;
+    // The buffer rounds times a little, so allow for that as the shader does.
+    for (let i = 0; i < this.filled; i++) if (this.data.array[i * 16 + 12] <= this.uniforms.uNow.value + 0.002) n++;
     return n;
+  }
+
+  /** Copy as many of the newest marks as fit, for example after a change of quality. */
+  adopt(from: Marks): void {
+    const n = Math.min(from.filled, this.capacity);
+    for (let i = 0; i < n; i++) {
+      const at = (from.next - n + i + from.capacity) % from.capacity;
+      this.data.array.set(from.data.array.subarray(at * 16, at * 16 + 16), i * 16);
+    }
+    this.data.clearUpdateRanges();
+    this.data.needsUpdate = true;
+    this.filled = n;
+    this.next = this.uniforms.uNext.value = n % this.capacity;
+    this.mesh.geometry.instanceCount = Math.max(1, n);
+    this.uniforms.uNow.value = from.uniforms.uNow.value;
+    this.until = from.until;
   }
 
   /** Wheels start new marks, for example after they were moved by hand. */
@@ -292,7 +309,7 @@ function dustMaterial(arena: ArenaView, time: THREE.IUniform, ball: THREE.IUnifo
       varying vec2 vUv; varying vec3 vColor; varying float vAlpha; varying float vSeed; varying float vHeight;
       void main() {
         float n = noise(vUv * 2.2 + vSeed) * 0.6 + noise(vUv * 5.0 + vSeed) * 0.4;
-        float a = smoothstep(1.0, 0.1, length(vUv) + (n - 0.5) * 0.6) * vAlpha * smoothstep(0.0, 0.14, vHeight);
+        float a = (1.0 - smoothstep(0.1, 1.0, length(vUv) + (n - 0.5) * 0.6)) * vAlpha * smoothstep(0.0, 0.14, vHeight);
         if (a < 0.003) discard;
         gl_FragColor = vec4(vColor * (0.65 + 0.6 * n), a);
       }`,
@@ -413,6 +430,8 @@ export class Ground {
 
   /** Something strikes the floor here, with a power from 0 to 1. Dust rolls outward, and clods fly up. */
   strike(x: number, z: number, power: number, { dust = 12, clods = 12, speed = 4, size = 1, from = 0.1 } = {}): void {
+    // Where the floor curves up into a wall, soil would start behind the glass.
+    if (!flat(x, z)) return;
     const share = (n: number) => { const want = n * power * this.limits.rate; return Math.floor(want) + (Math.random() < want % 1 ? 1 : 0); };
     for (let i = share(dust); i > 0; i--) {
       const a = rand(0, Math.PI * 2);
@@ -437,7 +456,7 @@ export class Ground {
   /** A car pushes itself off from this height. */
   leap(pos: Vec3, power: number): void {
     const near = power * (1 - THREE.MathUtils.smoothstep(pos.y, 0.4, 2));
-    if (near > 0 && flat(pos.x, pos.z)) this.strike(pos.x, pos.z, near, { dust: 10, clods: 4, speed: 3.2, from: 0.45 });
+    if (near > 0) this.strike(pos.x, pos.z, near, { dust: 10, clods: 4, speed: 3.2, from: 0.45 });
   }
 
   /** A flame blows from here in this direction. Call once for each sixtieth of a second. */

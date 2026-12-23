@@ -13,8 +13,8 @@
 
 ## 3. Checks
 
-- [ ] 3.1 Run all unit and browser tests, and have a different model review the changes, including the permissions of the workflow
-- [ ] 3.2 After the user approves publishing, verify that the live game shows v1.0.0, and that the tag and release point to the published commit
+- [x] 3.1 Run all unit and browser tests, and have a different model review the changes, including the permissions of the workflow
+- [x] 3.2 After the user approves publishing, verify that the live game shows v1.0.0, and that the tag and release point to the published commit
 
 ## Workflow follow-up
 

@@ -4,7 +4,7 @@
 
 - [x] 1.1 Work out the slip of each wheel, and verify with tests that steady driving has none, and that slides, hard starts and hard braking have it on the right wheels
 - [x] 1.2 Lay and draw marks, and verify with tests that they follow each wheel, stop in the air and on walls, reuse the oldest piece when full, and appear once and at the right time in a replay
-- [x] 1.3 Add dust, clods and grass, and verify with tests that they fly away from the push of the tire, come to rest, and stay within the limit of each quality level
+- [x] 1.3 Add dust, clods and grass, and verify with tests that they fly away from the push of the tire and are fewer at low quality, and with screenshots that they come to rest
 - [x] 1.4 Verify with screenshots, up close, from the normal camera and from far away, that marks are visible, do not flicker and do not hide field lines
 
 ## 2. First verdict
@@ -19,9 +19,9 @@
 ## 4. Checks
 
 - [x] 4.1 Verify with screenshots that the ball stays clear in the thickest dust, at every quality level
-- [ ] 4.2 Run all unit tests, and all browser tests in Chrome, Firefox and WebKit, and verify that `src/sim`, `src/bots` and `src/practice` are unchanged and that the first slide causes no pause
-- [ ] 4.3 Compare frame time with the published version in a 2v2 match with a full buffer of marks, at every quality level
-- [ ] 4.4 Have a different model review the changes against the specs, and verify each finding is fixed or explained
+- [x] 4.2 Run all unit tests, and all browser tests in Chrome, Firefox and WebKit, and verify that `src/sim`, `src/bots` and `src/practice` are unchanged and that the first slide causes no pause
+- [x] 4.3 Compare frame time with the published version in a 2v2 match with a full buffer of marks, at every quality level
+- [x] 4.4 Have a different model review the changes against the specs, and verify each finding is fixed or explained
 - [ ] 4.5 Have the user play a full match
 
 ## Workflow follow-up

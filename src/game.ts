@@ -197,7 +197,7 @@ export class Game {
     // Effects expect that time never goes back, so it is the match's own time that runs on.
     this.time += elapsed;
     const { frame, pose, cut, goal } = this.preview!.update(elapsed, this.time, this.model, this.next);
-    if (cut) this.world.clearEffects();
+    if (cut) { this.world.clearEffects(); this.world.calm(); }
     if (goal) this.world.event(goal, frame);
     this.world.render(frame, elapsed, { ...pose, shift: this.menu.free });
     this.sound.update(this.scene(frame, pose, 1, elapsed));

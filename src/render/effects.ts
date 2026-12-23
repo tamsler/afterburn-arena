@@ -107,6 +107,9 @@ export class Effects {
   /** Remove the marks of tires, for a new match. */
   cleanFloor(): void { this.ground.marks.clear(); }
 
+  /** Take over the marks of the effects that these replace. */
+  keepFloor(from: Effects): void { this.ground.marks.adopt(from.ground.marks); }
+
   /** Drop everything on screen but the marks on the floor, for a kickoff or the start of a replay. */
   clear(): void {
     this.particles.clear();
@@ -230,7 +233,7 @@ export class Effects {
       case 'jump':
         this.wave('ring', { x: e.pos.x - e.normal.x * 0.24, y: e.pos.y - e.normal.y * 0.24, z: e.pos.z - e.normal.z * 0.24 }, e.normal,
           TEAM_COLOR[frame.cars[e.car].team].clone().lerp(WHITE, 0.4), e.second ? 1.3 : 1, 0.3, e.second ? 1.5 : 0.9, time);
-        if (e.normal.y > FLOOR) this.ground.leap(e.pos, e.second ? 0.6 : 0.45);
+        if (e.normal.y > FLOOR && e.pos.y < 2) this.ground.leap(e.pos, e.second ? 0.6 : 0.45);
         else this.burst(e.pos, 10, 3.5, { color: new THREE.Color(0.35, 0.4, 0.5), size: 0.09, life: 0.35, drag: 4 }, { x: -e.normal.x, y: -e.normal.y * 0.4, z: -e.normal.z });
         break;
       case 'dodge': {

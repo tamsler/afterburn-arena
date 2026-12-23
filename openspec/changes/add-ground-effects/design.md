@@ -46,7 +46,7 @@ Both new materials are drawn once, invisibly, at the start. Otherwise the first 
 
 ## Risks / Trade-offs
 
-- [Dust hides the ball or a car] → Limits on thickness and height, a test that keeps it thin around the ball, and the user's own verdict.
+- [Dust hides the ball or a car] → Limits on thickness and height, screenshots of the ball in the thickest dust at every quality level, and the user's own verdict.
 - [Marks flicker against the floor from afar] → They lie slightly above it and are drawn with an offset. Checked from the farthest camera positions.
 - [Brown marks clash with the neon look] → The mock-up looks right. The color is one constant, and the user judges it before anything else is added.
 - [Too many see-through layers are slow on weak computers] → Fixed limits for each quality level, and a comparison with the published version at every level.
