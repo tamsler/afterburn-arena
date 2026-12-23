@@ -12,6 +12,8 @@ export interface ControlInput {
   steer: number;
   /** Positive is nose up. */
   pitch: number;
+  /** Pitch that the key for driving forward asks for as well, or 0. Held through a jump, that key only means throttle. */
+  throttlePitch: number;
   /** Positive is right. */
   yaw: number;
   /** Positive is clockwise seen from behind. */
@@ -22,7 +24,7 @@ export interface ControlInput {
 }
 
 export const neutralInput = (): ControlInput => ({
-  throttle: 0, steer: 0, pitch: 0, yaw: 0, roll: 0, jump: false, boost: false, slide: false,
+  throttle: 0, steer: 0, pitch: 0, throttlePitch: 0, yaw: 0, roll: 0, jump: false, boost: false, slide: false,
 });
 
 export interface CarState {
@@ -66,7 +68,7 @@ export interface CarState {
   dodgeEnd: Quat;
   /** After a dodge the car holds itself level until it lands or the player takes over. */
   settling: boolean;
-  /** Keys still held from a dodge, or W held from driving on the floor. They count again once released. */
+  /** Keys still held from a dodge, or a shared throttle key held from driving on the floor. They count again once released. */
   staleInput: { pitch: number; yaw: number; roll: number };
   recover: number;
   recoverAxis: Vec3;

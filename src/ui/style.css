@@ -120,6 +120,24 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #02030a; }
 #menu table { width: 100%; margin: 0 0 22px; border-collapse: collapse; font-size: 17px; background: var(--panel); }
 #menu th, #menu td { padding: 9px 16px; text-align: left; font-weight: 500; border-bottom: 1px solid rgba(140, 170, 230, 0.13); }
 #menu thead th { color: var(--dim); font-size: 15px; }
+/* The controls table has one row for every action, so it is packed tighter than other menus. */
+#menu[data-screen="controls"] { padding-top: 14px; padding-bottom: 14px; }
+#menu[data-screen="controls"] h2 { margin-bottom: 6px; font-size: 36px; }
+#menu .keys { table-layout: fixed; margin-bottom: 8px; font-size: 16px; }
+#menu .keys th, #menu .keys td { padding: 0 14px; height: 28px; }
+#menu .keys td { width: 25%; padding: 0 4px; }
+#menu .keys thead th + th { width: 25%; padding-left: 14px; }
+.keys button, .keys .fixed { display: block; width: 100%; padding: 2px 9px; border: 1px solid transparent; border-radius: 4px; font: inherit; font-weight: 600; line-height: 19px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.keys button { background: rgba(140, 170, 230, 0.14); color: inherit; cursor: pointer; }
+.keys .fixed { color: var(--dim); font-weight: 500; }
+.keys tr.focus { background: rgba(140, 170, 230, 0.13); }
+.keys button.focus { border-color: #fff; background: rgba(60, 90, 170, 0.75); }
+.keys button.waiting { color: #10131f; background: #ffd76a; border-color: #ffd76a; }
+.status { min-height: 40px; margin: 0 2px 8px; font-size: 14px; line-height: 20px; color: var(--ink); }
+[data-screen="controls"] .rows { grid-template-columns: 1fr 1fr; }
+[data-screen="controls"] .rows > button { min-height: 42px; font-size: 18px; }
+[data-screen="controls"] .rows > .focus { transform: none; }
+#menu[data-screen="controls"] .hint { margin-top: 6px; line-height: 18px; }
 [data-screen="results"] td, [data-screen="results"] thead th + th { text-align: right !important; font-variant-numeric: tabular-nums; }
 #menu tbody tr[class] th { border-left: 5px solid var(--team); }
 #menu tr.me { background: rgba(140, 170, 230, 0.13); }

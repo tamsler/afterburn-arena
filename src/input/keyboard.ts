@@ -1,60 +1,58 @@
 import type { ControlInput } from '../sim/types';
+import { Bindings, type Action } from './bindings';
 
-/** Physical keys, so the layout is the same on any keyboard language. */
-export const KEYS = {
-  forward: ['KeyW', 'ArrowUp'],
-  back: ['KeyS', 'ArrowDown'],
-  left: ['KeyA', 'ArrowLeft'],
-  right: ['KeyD', 'ArrowRight'],
-  rollLeft: ['KeyQ'],
-  rollRight: ['KeyE'],
-  jump: ['Space'],
-  boost: ['KeyJ'],
-  slide: ['KeyK'],
-  camera: ['KeyL'],
-  mute: ['KeyM'],
-  primary: ['KeyR'],
-  secondary: ['KeyF'],
-  pause: ['Escape', 'KeyP'],
-} as const;
-
-export type KeyAction = keyof typeof KEYS;
-
-const ACTION = new Map<string, KeyAction>();
-for (const [action, codes] of Object.entries(KEYS)) for (const c of codes) ACTION.set(c, action as KeyAction);
+/** Keys that work besides the chosen ones, unless the player gives them an action of their own. */
+const EXTRA: Record<string, Action> = {
+  ArrowUp: 'forward', ArrowDown: 'back', ArrowLeft: 'left', ArrowRight: 'right', Escape: 'pause',
+};
 
 export class Keyboard {
   private readonly down = new Set<string>();
   private axisSteer = 0;
   private axisPitch = 0;
 
-  /** Returns the action for a new press, or null for repeats and unused keys. */
-  press(code: string, repeat = false): KeyAction | null {
-    const action = ACTION.get(code) ?? null;
-    if (!action || repeat || this.down.has(code)) return null;
-    this.down.add(code);
-    return action;
+  constructor(private readonly bindings = new Bindings()) {}
+
+  /** All actions of a key, chosen or extra. */
+  actions(code: string): Action[] {
+    const chosen = this.bindings.onKey(code);
+    const extra = EXTRA[code];
+    if (chosen.length || !extra) return chosen;
+    // An arrow does what the driving key does, which may include pitch.
+    return extra === 'forward' || extra === 'back' ? this.bindings.onKey(this.bindings.key(extra)) : [extra];
+  }
+
+  /** Returns the actions of a new press, or none for repeats and unused keys. */
+  press(code: string, repeat = false): Action[] {
+    if (repeat || this.down.has(code)) return [];
+    const actions = this.actions(code);
+    if (actions.length) this.down.add(code);
+    return actions;
   }
 
   release(code: string): void { this.down.delete(code); }
   clear(): void { this.down.clear(); this.axisSteer = this.axisPitch = 0; }
-  uses(code: string): boolean { return ACTION.has(code); }
-  held(action: KeyAction): boolean { return KEYS[action].some((c) => this.down.has(c)); }
 
   /** Keys are on or off, so steering and pitch are eased in to allow small corrections. */
   read(dt: number): Omit<ControlInput, 'jump'> {
-    const n = (a: KeyAction, b: KeyAction) => (this.held(a) ? 1 : 0) - (this.held(b) ? 1 : 0);
-    const drive = n('forward', 'back');
+    const pressed = [...this.down].map((code) => this.actions(code));
+    const held = new Set(pressed.flat());
+    const n = (a: Action, b: Action, of = held) => (of.has(a) ? 1 : 0) - (of.has(b) ? 1 : 0);
+    const throttle = new Set(pressed.filter((a) => a.includes('forward')).flat());
+    // A pitch key of its own comes before pitch that is only a side effect of driving.
+    const own = new Set(pressed.filter((a) => a.length === 1).flat());
+    const pitch = n('noseUp', 'noseDown', own) || n('noseUp', 'noseDown');
     this.axisSteer = ease(this.axisSteer, n('right', 'left'), dt, 9);
-    this.axisPitch = ease(this.axisPitch, -drive, dt, 12);
+    this.axisPitch = ease(this.axisPitch, pitch, dt, 12);
     return {
-      throttle: drive,
+      throttle: n('forward', 'back'),
       steer: this.axisSteer,
       yaw: this.axisSteer,
       pitch: this.axisPitch,
+      throttlePitch: n('noseUp', 'noseDown', throttle),
       roll: n('rollRight', 'rollLeft'),
-      boost: this.held('boost'),
-      slide: this.held('slide'),
+      boost: held.has('boost'),
+      slide: held.has('slide'),
     };
   }
 }

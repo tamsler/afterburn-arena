@@ -147,14 +147,16 @@ function drive(c: CarState, input: ControlInput, boosting: boolean): void {
 }
 
 /**
- * Pitch asked for in the air. W is both the throttle and "nose down", so when it is still held from
- * driving on the floor it only means throttle, until it is let go and pressed again.
+ * Pitch asked for in the air. On a keyboard one key can be both the throttle and "nose down". When it is
+ * still held from driving on the floor it only means throttle, until it is let go and pressed again.
  */
 function airPitch(c: CarState, input: ControlInput): number {
-  const held = c.staleInput.pitch;
+  const way = Math.sign(c.staleInput.pitch);
+  const now = input.pitch * way;
   // Keys ease in, so a key pressed just before the jump is still growing. Only a falling value is a release.
-  if (input.pitch > held && input.pitch > -0.15) c.staleInput.pitch = 0;
-  return c.staleInput.pitch < 0 ? Math.max(0, input.pitch) : input.pitch;
+  if (!input.throttlePitch && now < Math.abs(c.staleInput.pitch) && now < 0.15) c.staleInput.pitch = 0;
+  const ignored = c.staleInput.pitch !== 0 && now > 0 && (way < 0 || input.throttlePitch !== 0);
+  return ignored ? 0 : input.pitch;
 }
 
 function airControl(c: CarState, input: ControlInput): void {
@@ -226,8 +228,11 @@ function landingNormal(c: CarState): Vec3 {
 function settle(c: CarState, input: ControlInput): boolean {
   const fresh = (axis: 'pitch' | 'yaw' | 'roll'): number => {
     const old = c.staleInput[axis];
-    if (Math.abs(input[axis]) < 0.15 || input[axis] * old < 0) c.staleInput[axis] = 0;
-    return c.staleInput[axis] === 0 ? input[axis] : 0;
+    const against = input[axis] * old < 0;
+    // The throttle key may still be held while another key pitches the other way.
+    const held = axis === 'pitch' && input.throttlePitch !== 0;
+    if (!held && (Math.abs(input[axis]) < 0.15 || against)) c.staleInput[axis] = 0;
+    return c.staleInput[axis] === 0 || against ? input[axis] : 0;
   };
   const pitch = fresh('pitch');
   const yaw = fresh('yaw');
@@ -367,9 +372,8 @@ export function updateCar(c: CarState, input: ControlInput, events: SimEvent[]):
     }
     c.dodge = 0;
     c.recover = 0;
-    // Only a push as strong as the W key counts. A stick that is slightly forward keeps its say in the air.
-    const driving = c.groundNormal.y > 0.7 && input.throttle > 0 && input.pitch < -CAR.dodgeDeadzone;
-    c.staleInput = { pitch: driving ? input.pitch : 0, yaw: 0, roll: 0 };
+    const driving = c.groundNormal.y > 0.7 && input.throttle > 0;
+    c.staleInput = { pitch: driving ? input.throttlePitch : 0, yaw: 0, roll: 0 };
   } else {
     c.airTime += DT;
   }

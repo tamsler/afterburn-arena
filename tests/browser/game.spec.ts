@@ -126,8 +126,11 @@ test('lists every control for keyboard and gamepad', async ({ page }) => {
   await page.goto('/?debug');
   await page.locator('button', { hasText: 'Controls' }).click();
   const rows = page.locator('#menu table tbody tr');
-  await expect(rows).toHaveCount(13);
-  for (const row of await rows.all()) await expect(row).toBeVisible();
+  await expect(rows).toHaveCount(16);
+  for (const row of await rows.all()) {
+    await expect(row).toBeVisible();
+    for (const i of [0, 1]) await expect(row.locator('td').nth(i)).toHaveText(/\S/);
+  }
   for (const text of ['Boost', 'Sound on or off', 'reset, or restart a shot']) await expect(page.locator('#menu table')).toContainText(text);
 });
 

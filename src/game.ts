@@ -2,6 +2,7 @@ import { clockTicks } from './audio/mix';
 import { Sound, type Scene } from './audio/sound';
 import { loadBests, recordBest } from './bests';
 import { Bots } from './bots/bots';
+import { Bindings } from './input/bindings';
 import { Input, type MenuKey } from './input/input';
 import { FixedLoop } from './loop';
 import { FreePlay } from './practice/free';
@@ -56,6 +57,7 @@ export class Game {
   private readonly orbit = new OrbitCamera();
   /** The clock at the last frame, for the ticks of the last ten seconds. */
   private clock = 0;
+  readonly bindings = Bindings.load();
   readonly input: Input;
   readonly sound: Sound;
   readonly world: World;
@@ -65,8 +67,8 @@ export class Game {
   constructor(canvas: HTMLCanvasElement, hud: HTMLElement, menu: HTMLElement, readonly settings: Settings) {
     this.world = new World(canvas, settings.quality);
     this.sound = new Sound(settings);
-    this.hud = new Hud(hud);
-    this.menu = new Menu(menu, settings, this.bests, {
+    this.hud = new Hud(hud, this.bindings);
+    this.menu = new Menu(menu, settings, this.bests, this.bindings, {
       play: () => this.start(),
       free: () => this.startPractice('free'),
       train: (pack) => this.startPractice(pack),
@@ -78,8 +80,9 @@ export class Game {
       screen: (name) => { if (name === 'car') this.openPreview(); else this.closePreview(); },
       focus: (key) => this.preview?.focus(key),
       sound: (name) => this.sound.menu(name),
+      capture: (c) => this.input.capture(c),
     });
-    this.input = new Input({
+    this.input = new Input(this.bindings, {
       camera: () => { if (this.mode !== 'menu') this.chase.ballCam = !this.chase.ballCam; },
       pause: () => this.pause(),
       mute: () => this.toggleMute(),
@@ -417,6 +420,7 @@ export class Game {
 
   private showReplay(elapsed: number): void {
     const { frame, events, step } = this.playback!.advance(elapsed);
+    this.hud.skipHint();
     const pose = this.replayCamera!.update(frame, elapsed);
     const scene = this.scene(frame, pose, this.playback!.speed, elapsed);
     for (const e of events) {

@@ -35,6 +35,8 @@ Open the address it prints (usually http://localhost:5173). Use a desktop browse
 
 If your car lands on its roof, press jump to flip it over.
 
+These are the defaults. Choose **Controls** in the main menu or the pause menu to change them: select a key or button, then press the new one. If it is already in use, the two actions swap. The arrow keys also drive, the left mouse button also boosts, and Esc always pauses.
+
 ## Practice
 
 - **Free play:** you and the ball, with no clock or score. Boost is unlimited unless you change it in the pause menu.
@@ -64,7 +66,7 @@ Every push to `main` runs the tests, builds the game and publishes it to GitHub 
 | `src/sim` | The game itself: arena shape, ball, cars, contacts, match rules. All tuning numbers are in `constants.ts`. |
 | `src/bots` | Computer players. They read the match state and return the same controls a person would. Difficulty levels are in `skill.ts`. |
 | `src/practice` | Rules of free play and training. The shots are plain numbers in `shots.ts`. |
-| `src/input` | Keyboard and gamepad. |
+| `src/input` | Keyboard and gamepad, and which control does what. |
 | `src/replay` | Recording and playing back goals. |
 | `src/render` | Three.js scene, effects and cameras. |
 | `src/looks.ts` | What a player can choose for their car, as plain data. The bodies are drawn in `src/render/car.ts`, the trails in `effects.ts` and the explosions in `blasts.ts`. |

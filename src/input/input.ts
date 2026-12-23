@@ -1,9 +1,9 @@
 import { neutralInput, type ControlInput } from '../sim/types';
-import { GamepadReader, type PadAction } from './gamepad';
-import { Keyboard, type KeyAction } from './keyboard';
+import { hasButton, usableButton, type Action, type Bindings, type Device } from './bindings';
+import { GamepadReader } from './gamepad';
+import { Keyboard } from './keyboard';
 import { PressLatch } from './latch';
 
-export type Device = 'keyboard' | 'gamepad';
 export type MenuKey = 'up' | 'down' | 'left' | 'right' | 'confirm' | 'back';
 
 export interface InputHandlers {
@@ -23,41 +23,74 @@ export interface InputHandlers {
   skip(): void;
 }
 
+/** Someone waiting for the next key or button, which then does nothing else. */
+export interface Capture {
+  device: Device;
+  /** Returns false to keep waiting. */
+  take(control: string | number, character?: string): boolean;
+  cancel(): void;
+}
+
+/** Menus always work with these, whatever the player has chosen for driving. */
 const MENU_KEYS: Record<string, MenuKey> = {
   ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left',
   ArrowRight: 'right', KeyD: 'right', Enter: 'confirm', Space: 'confirm', Escape: 'back',
 };
-const MENU_PAD: Partial<Record<PadAction, MenuKey>> = {
-  up: 'up', down: 'down', left: 'left', right: 'right', jump: 'confirm', boost: 'back',
-};
+const MENU_PAD: Partial<Record<number, MenuKey>> = { 0: 'confirm', 1: 'back', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
+const PAD_BACK = 1;
+
+/** An open menu needs this control itself, so it cannot do its action there. */
+export const usedByMenus = (b: Bindings, device: Device, a: Action): boolean =>
+  device === 'keyboard' ? b.key(a) in MENU_KEYS : hasButton(a) && b.button(a) in MENU_PAD;
 
 /** Collects keyboard and gamepad state. The device used last is the one that drives. */
 export class Input {
   device: Device = 'keyboard';
   /** The browser reports a gamepad. */
   padConnected = false;
-  private readonly keyboard = new Keyboard();
-  private readonly pad = new GamepadReader();
+  private readonly keyboard: Keyboard;
+  private readonly pad: GamepadReader;
   private readonly jump = new PressLatch();
   private mouseBoost = false;
   private current: Omit<ControlInput, 'jump'> = neutralInput();
+  private waiting: Capture | null = null;
+  /** Keys that were captured and do nothing until they are let go. */
+  private readonly spent = new Set<string>();
 
-  constructor(private readonly on: InputHandlers) {
+  constructor(private readonly bindings: Bindings, private readonly on: InputHandlers) {
+    this.keyboard = new Keyboard(bindings);
+    this.pad = new GamepadReader(bindings);
     window.addEventListener('keydown', (e) => this.keyDown(e));
     window.addEventListener('keyup', (e) => {
+      this.spent.delete(e.code);
+      if (this.keyboard.actions(e.code).includes('jump')) this.jump.release();
       this.keyboard.release(e.code);
-      if (e.code === 'Space') this.jump.release();
     });
     window.addEventListener('mousedown', (e) => {
+      this.cancel();
       if (e.button !== 0) return;
       this.use('keyboard');
       this.mouseBoost = true;
     });
     window.addEventListener('mouseup', (e) => { if (e.button === 0) this.mouseBoost = false; });
-    window.addEventListener('blur', () => { this.clear(); this.on.blur(); });
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) { this.clear(); this.on.blur(); }
-    });
+    window.addEventListener('blur', () => this.leave());
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.leave(); });
+  }
+
+  /** Give the next key or button to `capture` alone. */
+  capture(capture: Capture): void { this.cancel(); this.waiting = capture; }
+
+  private cancel(): void {
+    const { waiting } = this;
+    this.waiting = null;
+    waiting?.cancel();
+  }
+
+  private leave(): void {
+    this.cancel();
+    this.clear();
+    this.spent.clear();
+    this.on.blur();
   }
 
   clear(): void {
@@ -74,20 +107,33 @@ export class Input {
     this.on.device(device);
   }
 
+  /** A key was pressed while something waits for a control. */
+  private captureKey(e: KeyboardEvent): void {
+    // The key that started the wait may still be held.
+    if (e.repeat) { e.preventDefault(); return; }
+    // Leave shortcuts alone, but let the modifier itself be refused by name.
+    if ((e.ctrlKey || e.metaKey || e.altKey) && !/^(Control|Meta|Alt)/.test(e.code)) return;
+    e.preventDefault();
+    this.spent.add(e.code);
+    if (e.code === 'Escape') this.cancel();
+    else if (this.waiting!.device === 'keyboard' && this.waiting!.take(e.code, e.key)) this.waiting = null;
+  }
+
   private keyDown(e: KeyboardEvent): void {
+    if (this.waiting) { this.captureKey(e); return; }
+    if (this.spent.has(e.code)) { e.preventDefault(); return; }
     // Leave browser and system shortcuts alone.
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const menuKey = MENU_KEYS[e.code];
-    if (!menuKey && !this.keyboard.uses(e.code)) return;
+    if (!menuKey && !this.keyboard.actions(e.code).length) return;
     this.use('keyboard');
     if (menuKey && this.on.menu(menuKey, e.repeat)) { e.preventDefault(); return; }
     e.preventDefault();
     if (e.code === 'Enter' && !e.repeat) this.on.skip();
-    const action = this.keyboard.press(e.code, e.repeat);
-    if (action) this.act(action);
+    for (const action of this.keyboard.press(e.code, e.repeat)) this.act(action);
   }
 
-  private act(action: KeyAction): void {
+  private act(action: Action): void {
     if (action === 'jump') { this.jump.press(); this.on.skip(); }
     if (action === 'camera') this.on.camera();
     if (action === 'pause') this.on.pause();
@@ -103,15 +149,21 @@ export class Input {
     if (pad) {
       const fresh = this.pad.pressed(pad);
       if (this.pad.active(pad)) this.use('gamepad');
-      if (fresh.length) this.on.padPress();
-      for (const action of fresh) {
-        if (action === 'pause') { this.on.pause(); continue; }
-        if (action === 'mute') { this.on.mute(); continue; }
-        if (action === 'primary' || action === 'secondary') { this.on.practice(action); continue; }
-        const key = MENU_PAD[action];
-        if (key && this.on.menu(key)) continue;
-        if (action === 'jump') { this.jump.press(); this.on.skip(); }
-        if (action === 'camera') this.on.camera();
+      if (fresh.buttons.length) this.on.padPress();
+      if (this.waiting) {
+        const { device } = this.waiting;
+        if (device === 'keyboard' && fresh.buttons.includes(PAD_BACK)) this.cancel();
+        const button = fresh.firm.find(usableButton);
+        if (device === 'gamepad' && button !== undefined && this.waiting?.take(button)) this.waiting = null;
+      } else {
+        for (const button of fresh.buttons) {
+          // An open menu comes first, so that its buttons work whatever they do during play.
+          const key = MENU_PAD[button];
+          if (key && this.on.menu(key)) continue;
+          const action = this.bindings.onButton(button);
+          if (action) this.act(action);
+        }
+        for (const direction of fresh.stick) this.on.menu(direction);
       }
       if (this.device === 'gamepad') {
         if (!this.pad.held(pad, 'jump')) this.jump.release();

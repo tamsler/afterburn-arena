@@ -1,7 +1,8 @@
 import { ACCENTS, BLASTS, BODIES, PAINTS, TRAILS } from '../looks';
 import { CHOICES, type Settings } from '../settings';
 import type { MatchState } from '../sim/types';
-import type { Device, MenuKey } from '../input/input';
+import { ACTIONS, hasButton, usableKey, type Action, type Bindings, type Device, type Outcome } from '../input/bindings';
+import { usedByMenus, type Capture, type MenuKey } from '../input/input';
 import type { Bests } from '../bests';
 import { PACKS, type PackId } from '../practice/shots';
 import type { Training } from '../practice/training';
@@ -23,6 +24,8 @@ export interface MenuActions {
   screen(name: Screen): void;
   /** The setting of the row in focus, or nothing if the row is a button. */
   focus(key: keyof Settings | undefined): void;
+  /** Wait for the next key or button. */
+  capture(capture: Capture): void;
   sound(name: 'menuMove' | 'menuChange' | 'menuPick' | 'menuBack'): void;
 }
 
@@ -35,6 +38,8 @@ interface Row {
   go?: () => void;
   /** A list of values to step through when set. */
   key?: keyof Settings;
+  /** A row of the controls table when set. */
+  action?: Action;
   primary?: boolean;
   /** Shown at the right end of a button. */
   note?: string;
@@ -59,21 +64,10 @@ const LABEL: { [K in keyof Settings]: (v: Settings[K]) => string } = {
   blast: (v) => BLASTS[v],
 };
 
-const CONTROLS: [string, string, string][] = [
-  ['Drive and reverse', 'W / S', 'RT / LT'],
-  ['Steer', 'A / D', 'Left stick'],
-  ['Jump, double jump', 'Space', 'A'],
-  ['Dodge', 'Direction + Space in the air', 'Stick + A in the air'],
-  ['Boost', 'J or left mouse', 'B'],
-  ['Powerslide', 'K', 'X'],
-  ['Nose down / up in the air', 'W / S', 'Left stick'],
-  ['Air roll', 'Q / E', 'LB / RB, or hold X'],
-  ['Ball camera', 'L', 'Y'],
-  ['Sound on or off', 'M', 'View'],
-  ['Pause', 'Esc or P', 'Menu'],
-  ['Practice: reset, or restart a shot', 'R', 'D-pad down'],
-  ['Practice: bring the ball, or skip a shot', 'F', 'D-pad up'],
-];
+const ROWS = Object.keys(ACTIONS) as Action[];
+const DEVICES = ['keyboard', 'gamepad'] as const;
+const RESET = 'Reset to defaults';
+const NOTE = 'To flip, hold a direction and press jump in the air. Arrow keys also drive, the left mouse button also boosts, and Esc always pauses. On a gamepad, hold powerslide in the air to roll with the stick.';
 
 /** Milliseconds for which a new result screen ignores the confirm key. */
 const RESULT_GUARD = 600;
@@ -86,19 +80,38 @@ export class Menu {
   private parent: Screen = 'main';
   private results = '';
   private opened = 0;
+  /** The column of the controls table in focus. */
+  private column: Device = 'keyboard';
+  /** A control is being chosen, so nothing else in the menu reacts. */
+  private waiting = false;
+  /** "Reset to defaults" was pressed once. */
+  private sure = false;
+  private device: Device = 'keyboard';
   /** What the pause menu belongs to. */
   kind: Kind = 'match';
 
-  constructor(private readonly root: HTMLElement, private readonly settings: Settings, private readonly bests: Bests, private readonly on: MenuActions) {
+  constructor(private readonly root: HTMLElement, private readonly settings: Settings, private readonly bests: Bests, private readonly bindings: Bindings, private readonly on: MenuActions) {
     root.addEventListener('mousedown', (e) => e.preventDefault()); // keep keyboard focus on the game
     root.addEventListener('mousemove', (e) => {
       const i = this.rowAt(e.target);
-      if (i !== null && i !== this.index) { this.index = i; this.mark(); this.on.sound('menuMove'); }
+      if (i === null || this.waiting) return;
+      const { action } = this.rows[i];
+      const column = this.columnAt(e.target) ?? (action && !hasButton(action) ? 'keyboard' : this.column);
+      if (i === this.index && column === this.column) return;
+      this.index = i;
+      this.column = column;
+      this.mark();
+      this.on.sound('menuMove');
     });
     root.addEventListener('click', (e) => {
       const i = this.rowAt(e.target);
       if (i === null) return;
       this.index = i;
+      if (this.rows[i].action) {
+        const column = this.columnAt(e.target);
+        if (column) { this.column = column; this.wait(); }
+        return;
+      }
       const step = (e.target as HTMLElement).closest<HTMLElement>('[data-step]')?.dataset.step;
       if (this.rows[i].key) this.step(step === '-1' ? -1 : 1);
       else this.choose(this.rows[i]);
@@ -110,6 +123,11 @@ export class Menu {
     return row ? Number(row.dataset.row) : null;
   }
 
+  /** The column of a control that can be changed. */
+  private columnAt(target: EventTarget | null): Device | null {
+    return ((target as HTMLElement | null)?.closest<HTMLElement>('button[data-device]')?.dataset.device as Device | undefined) ?? null;
+  }
+
   /** The middle of the space beside the panel, from -1 at the left edge of the window to 1 at the right. */
   get free(): number {
     const edge = this.root.querySelector('.panel')?.getBoundingClientRect().right ?? 0;
@@ -117,7 +135,7 @@ export class Menu {
     return width - edge < 320 ? 0 : edge / width;
   }
 
-  setDevice(device: Device): void { this.root.dataset.device = device; }
+  setDevice(device: Device): void { this.device = device; this.root.dataset.device = device; }
   setSoundNote(note: SoundNote): void { if (this.root.dataset.sound !== note) this.root.dataset.sound = note; }
 
   private choose(row: Row): void {
@@ -130,6 +148,8 @@ export class Menu {
     this.screen = screen;
     this.opened = performance.now();
     this.index = 0;
+    this.waiting = this.sure = false;
+    this.column = this.device;
     const back: Row = { label: 'Back', go: () => this.open(this.parent) };
     this.rows = {
       main: [
@@ -180,7 +200,11 @@ export class Menu {
         { label: 'Match length', key: 'minutes' as const },
         back,
       ],
-      controls: [back],
+      controls: [
+        ...ROWS.map((action): Row => ({ label: ACTIONS[action].label, action })),
+        { label: RESET, go: () => this.reset() },
+        back,
+      ],
       results: [
         { label: 'Rematch', go: () => this.on.restart(), primary: true },
         { label: 'Main menu', go: () => this.on.quit() },
@@ -221,7 +245,8 @@ export class Menu {
       main: '<h1><span>Afterburn</span> <em>Arena</em></h1>',
       pause: '<h2>Paused</h2>', settings: '<h2>Settings</h2>',
       controls: `<h2>Controls</h2><table class="keys"><thead><tr><th scope="col">Action</th><th scope="col">Keyboard</th><th scope="col">Gamepad</th></tr></thead><tbody>${
-        CONTROLS.map(([a, k, g]) => `<tr><th scope="row">${a}</th><td>${k}</td><td>${g}</td></tr>`).join('')}</tbody></table>`,
+        ROWS.map((a, i) => `<tr data-row="${i}"><th scope="row">${ACTIONS[a].label}</th>${DEVICES.map((d) => `<td>${this.cell(a, d)}</td>`).join('')}</tr>`).join('')}</tbody></table>
+        <p class="status" aria-live="polite"></p>`,
       training: '<h2>Training</h2>',
       car: '<h2>Your car</h2>',
       results: this.results,
@@ -229,10 +254,83 @@ export class Menu {
     }[this.screen!];
     this.root.hidden = false;
     this.root.dataset.screen = this.screen!;
-    this.root.innerHTML = `<div class="panel">${heading}<div class="rows">${this.rows.map((r, i) => this.row(r, i)).join('')}</div>
+    this.root.innerHTML = `<div class="panel">${heading}<div class="rows">${this.rows.map((r, i) => (r.action ? '' : this.row(r, i))).join('')}</div>
       <p class="hint"><span class="kb">Arrow keys to choose, Enter to select</span><span class="gp">Left stick to choose, A to select</span></p>
-      <p class="hint sound"><span class="off">Sound is off. Press <span class="kb">M</span><span class="gp">View</span> to turn it on.</span><span class="wait">Press a key or click to turn on sound.</span></p></div>`;
+      <p class="hint sound"><span class="off">Sound is off. Press <span class="kb" data-name="mute" data-of="keyboard"></span><span class="gp" data-name="mute" data-of="gamepad"></span><span class="kb" data-play="keyboard"></span><span class="gp" data-play="gamepad"></span> to turn it on.</span><span class="wait">Press a key or click to turn on sound.</span></p></div>`;
+    this.name();
+    if (this.screen === 'controls') this.say(NOTE);
     this.mark();
+  }
+
+  private cell(a: Action, d: Device): string {
+    if (d === 'gamepad' && !hasButton(a)) return `<span class="fixed">${ACTIONS[a].pad}</span>`;
+    return `<button type="button" tabindex="-1" data-device="${d}" data-name="${a}" data-of="${d}"></button>`;
+  }
+
+  /** Write the names of controls. A key can carry any character, so they are set as text and never as HTML. */
+  private name(): void {
+    this.root.querySelectorAll<HTMLElement>('[data-name]').forEach((e) => {
+      e.textContent = this.bindings.label(e.dataset.of as Device, e.dataset.name as Action);
+    });
+    this.root.querySelectorAll<HTMLElement>('[data-play]').forEach((e) => {
+      e.textContent = usedByMenus(this.bindings, e.dataset.play as Device, 'mute') ? ' during play' : '';
+    });
+  }
+
+  private say(text: string): void { this.root.querySelector('.status')!.textContent = text; }
+
+  /** Wait for a new control for the cell in focus. */
+  private wait(): void {
+    const { column } = this;
+    const action = this.rows[this.index].action!;
+    const { label } = ACTIONS[action];
+    if (column === 'gamepad' && !navigator.getGamepads?.().some((p) => p?.connected)) {
+      this.on.sound('menuBack');
+      this.say('Connect a gamepad and press one of its buttons first.');
+      return;
+    }
+    this.waiting = true;
+    this.on.sound('menuPick');
+    this.mark();
+    const cell = this.root.querySelector<HTMLElement>('td .focus')!;
+    cell.classList.add('waiting');
+    cell.textContent = column === 'keyboard' ? 'Press a key' : 'Press a button';
+    this.say(`${label}: press the new ${column === 'keyboard' ? `key. ${this.device === 'gamepad' ? 'B' : 'Esc'} cancels` : 'button. Press the current one to keep it'}.`);
+    const done = (text: string, sound: 'menuChange' | 'menuBack') => {
+      this.waiting = false;
+      this.name();
+      this.mark();
+      this.say(text);
+      this.on.sound(sound);
+    };
+    const settle = (o: Outcome) => {
+      const now = this.bindings.label(column, action);
+      if (!o.ok) { done(`That key is used for "${ACTIONS[o.blocked].label}". Move that first.`, 'menuBack'); return; }
+      this.bindings.save();
+      const moved = o.moved.map((a) => `"${ACTIONS[a].label}"`).join(' and ');
+      done(`"${label}" is now on ${now}.${moved ? ` ${moved} moved to ${this.bindings.label(column, o.moved[0])}.` : ''}`, 'menuChange');
+    };
+    this.on.capture({
+      device: column,
+      take: (control, character) => {
+        if (typeof control === 'number') { if (hasButton(action)) settle(this.bindings.setButton(action, control)); return true; }
+        if (!usableKey(control)) { this.say('That key cannot be used, because the browser, the system or the menus need it. Press another.'); return false; }
+        settle(this.bindings.setKey(action, control, character));
+        return true;
+      },
+      cancel: () => { if (this.waiting) done(NOTE, 'menuBack'); },
+    });
+  }
+
+  private reset(): void {
+    if (this.sure) {
+      this.bindings.reset();
+      this.bindings.save();
+      this.name();
+      this.say('All controls are back to their defaults.');
+    }
+    this.sure = !this.sure;
+    this.root.querySelector(`button[data-row="${this.index}"]`)!.textContent = this.sure ? 'Press again to reset' : RESET;
   }
 
   private row(r: Row, i: number): string {
@@ -246,8 +344,37 @@ export class Menu {
   private value<K extends keyof Settings>(key: K): string { return LABEL[key](this.settings[key]); }
 
   private mark(): void {
+    const { action } = this.rows[this.index];
     this.root.querySelectorAll<HTMLElement>('[data-row]').forEach((e, i) => e.classList.toggle('focus', i === this.index));
+    this.root.querySelectorAll<HTMLElement>('td button').forEach((e) => {
+      e.classList.remove('waiting');
+      e.classList.toggle('focus', e.dataset.name === action && e.dataset.device === this.column);
+    });
+    if (this.sure && this.rows[this.index].label !== RESET) {
+      this.sure = false;
+      this.root.querySelector(`button[data-row="${ROWS.length}"]`)!.textContent = RESET;
+    }
     this.on.focus(this.rows[this.index].key);
+  }
+
+  /** Move by one row. In the gamepad column, rows that the stick controls are passed over. */
+  private move(by: 1 | -1): void {
+    const n = this.rows.length;
+    do this.index = (this.index + by + n) % n;
+    while (this.column === 'gamepad' && this.rows[this.index].action && !hasButton(this.rows[this.index].action!));
+    this.mark();
+    this.root.querySelector(`[data-row="${this.index}"]`)!.scrollIntoView({ block: 'nearest' });
+    this.on.sound('menuMove');
+  }
+
+  /** Left and right in the controls table choose the device, and below it one of the two buttons. */
+  private sideways(): void {
+    const { action } = this.rows[this.index];
+    if (!action) this.index = this.index === ROWS.length ? ROWS.length + 1 : ROWS.length;
+    else if (hasButton(action)) this.column = this.column === 'keyboard' ? 'gamepad' : 'keyboard';
+    else return;
+    this.mark();
+    this.on.sound('menuMove');
   }
 
   private step(by: 1 | -1): void {
@@ -267,19 +394,17 @@ export class Menu {
   /** Returns true if a menu is open, since it then takes all menu keys. */
   key(k: MenuKey, repeat = false): boolean {
     if (!this.screen) return false;
+    if (this.waiting) return true;
     // Holding a key moves through a menu, but must not choose anything.
     if (repeat && (k === 'confirm' || k === 'back')) return true;
     // A result comes up in the middle of play, so a jump meant for the car must not close it.
     const result = this.screen === 'results' || this.screen === 'pack';
     if (result && k === 'confirm' && performance.now() - this.opened < RESULT_GUARD) return true;
-    const n = this.rows.length;
     const row = this.rows[this.index];
-    if (k === 'up') this.index = (this.index + n - 1) % n;
-    if (k === 'down') this.index = (this.index + 1) % n;
-    if (k === 'up' || k === 'down') { this.mark(); this.on.sound('menuMove'); }
-    if (k === 'left') this.step(-1);
-    if (k === 'right') this.step(1);
-    if (k === 'confirm') { if (row.key) this.step(1); else this.choose(row); }
+    if (k === 'up') this.move(-1);
+    if (k === 'down') this.move(1);
+    if (k === 'left' || k === 'right') { if (this.screen === 'controls') this.sideways(); else this.step(k === 'left' ? -1 : 1); }
+    if (k === 'confirm') { if (row.action) this.wait(); else if (row.key) this.step(1); else this.choose(row); }
     if (k === 'back') {
       if (this.screen === 'pause') { this.on.sound('menuBack'); this.on.resume(); }
       else if (this.screen === 'settings' || this.screen === 'controls' || this.screen === 'training' || this.screen === 'car') { this.on.sound('menuBack'); this.open(this.parent); }

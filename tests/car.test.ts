@@ -183,12 +183,12 @@ describe('jumps and dodges', () => {
 
   // On a keyboard W is throttle and nose-down at once, so the keys of a flip stay held after it.
   const flips = {
-    forward: { throttle: 1, pitch: -1 }, backward: { throttle: -1, pitch: 1 },
+    forward: { throttle: 1, pitch: -1, throttlePitch: -1 }, 'stick forward': { throttle: 1, pitch: -1 }, backward: { throttle: -1, pitch: 1 },
     right: { steer: 1, yaw: 1 }, left: { steer: -1, yaw: -1 }, roll: { roll: 1 },
-    'forward right': { throttle: 1, pitch: -1, steer: 1, yaw: 1 },
+    'forward right': { throttle: 1, pitch: -1, throttlePitch: -1, steer: 1, yaw: 1 },
     'backward left': { throttle: -1, pitch: 1, steer: -1, yaw: -1 },
-    'boosted forward': { throttle: 1, pitch: -1, boost: true },
-    'forward and roll': { throttle: 1, pitch: -1, roll: 1 },
+    'boosted forward': { throttle: 1, pitch: -1, throttlePitch: -1, boost: true },
+    'forward and roll': { throttle: 1, pitch: -1, throttlePitch: -1, roll: 1 },
   };
 
   it.each(Object.entries(flips))('lands a %s flip flat on its wheels at any speed and timing', (_n, keys) => {
@@ -220,17 +220,17 @@ describe('jumps and dodges', () => {
   });
 
   it('stays level in a jump with W still held from driving', () => {
-    // A key eases in, so one pressed just before the jump is still growing as the car leaves the floor.
-    for (const speed of [0, 8, 14, 22]) for (const hold of [0.05, 0.2]) for (const from of [0, -0.05, -1]) {
+    // The other way round is for a player who has inverted pitch. A key eases in, so one pressed just before the jump is still growing as the car leaves the floor.
+    for (const speed of [0, 8, 14, 22]) for (const hold of [0.05, 0.2]) for (const from of [0, -0.05, -1]) for (const way of [-1, 1]) {
       const m = onFloor(0, -30);
       const c = m.cars[0];
       m.ball.active = false;
       c.vel = v3(0, 0, speed);
-      const w = (t: number) => ({ throttle: 1, pitch: -Math.min(1, 0.5 + (t - from) * 6) });
+      const w = (t: number) => ({ throttle: 1, throttlePitch: way, pitch: way * Math.min(1, 0.5 + (t - from) * 6) });
       if (from < 0) run(m, 0.05, (t) => w(t - 0.05));
       let left = false;
       let landed = false;
-      const label = `speed ${speed}, hold ${hold}, W since ${from}`;
+      const label = `speed ${speed}, hold ${hold}, W since ${from}, pitch ${way}`;
       run(m, 2.5, (t) => ({ ...(t >= from ? w(t) : {}), jump: t < hold }), () => {
         left ||= !c.grounded;
         expect(upOf(c).y, label).toBeGreaterThan(0.99);
@@ -245,8 +245,9 @@ describe('jumps and dodges', () => {
   it('tips the nose down once W is let go and pressed again, or first pressed in the air', () => {
     const nose = (w: (t: number) => boolean) => {
       const m = onFloor();
-      run(m, 0.1, { throttle: 1, pitch: w(-1) ? -1 : 0 });
-      run(m, 0.7, (t) => ({ jump: t < 0.2, throttle: 1, pitch: w(t) ? -1 : 0 }));
+      const press = (on: boolean) => ({ throttle: 1, pitch: on ? -1 : 0, throttlePitch: on ? -1 : 0 });
+      run(m, 0.1, press(w(-1)));
+      run(m, 0.7, (t) => ({ jump: t < 0.2, ...press(w(t)) }));
       return forwardOf(m.cars[0]).y;
     };
     expect(nose(() => true)).toBeGreaterThan(-0.05);
@@ -254,13 +255,43 @@ describe('jumps and dodges', () => {
     expect(nose((t) => t > 0.3)).toBeLessThan(-0.3);
   });
 
-  it('obeys a stick that was only slightly forward, or forward without throttle, at takeoff', () => {
-    for (const floor of [{ throttle: 1, pitch: -0.2 }, { throttle: 1, pitch: -0.4 }, { throttle: 0, pitch: -1 }]) {
+  it('obeys a stick or a separate key at once, however far it was pushed at takeoff', () => {
+    for (const floor of [{ throttle: 1, pitch: -0.2 }, { throttle: 1, pitch: -1 }, { throttle: 0, pitch: -1 }]) {
       const m = onFloor();
       run(m, 0.1, floor);
       run(m, 0.7, (t) => ({ ...floor, jump: t < 0.2, pitch: t < 0.2 ? floor.pitch : -1 }));
       expect(forwardOf(m.cars[0]).y, JSON.stringify(floor)).toBeLessThan(-0.3);
     }
+  });
+
+  it('lets a pitch key of its own work while the throttle key is held, and then stays level again', () => {
+    for (const way of [-1, 1]) {
+      const m = onFloor();
+      const c = m.cars[0];
+      put(m, 0, v3(0, 0.3, -20), v3(0, 0, 1));
+      const drive = { throttle: 1, throttlePitch: way, pitch: way };
+      const pitched = { ...drive, pitch: -way };
+      // Held from the floor, or pressed in the air.
+      run(m, 0.1, drive);
+      run(m, 0.1, pitched);
+      run(m, 0.5, (t) => ({ ...pitched, jump: t < 0.2 }));
+      expect(forwardOf(c).y * -way, `throttle pitches ${way}`).toBeGreaterThan(0.2);
+      c.pos.y = 14;
+      c.vel.y = 0;
+      run(m, 1.2, drive);
+      expect(c.grounded).toBe(false);
+      expect(len(c.spin), `throttle pitches ${way}`).toBeLessThan(0.3);
+    }
+  });
+
+  it('ignores a stick still held forward when a roll takes over after a flip', () => {
+    const m = onFloor();
+    put(m, 0, v3(0, 14, 0), v3(0, 0, 1));
+    run(m, 0.05);
+    run(m, 0.8, (t) => ({ pitch: -1, jump: t < 0.05 }));
+    run(m, 0.05, { pitch: -1, roll: 1 });
+    run(m, 0.3, { pitch: -1 });
+    expect(forwardOf(m.cars[0]).y).toBeGreaterThan(-0.1);
   });
 
   it('raises the nose at once with S held from the floor', () => {

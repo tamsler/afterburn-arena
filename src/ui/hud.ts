@@ -1,7 +1,7 @@
 import type { MatchState } from '../sim/types';
 import type { Vec3 } from '../sim/math';
 import type { Frame } from '../replay/frame';
-import type { Device } from '../input/input';
+import type { Action, Bindings, Device } from '../input/bindings';
 import type { Training } from '../practice/training';
 
 /** What is being played, which decides what is shown. */
@@ -53,7 +53,7 @@ export class Hud {
   private callTimer = 0;
   private device: Device = 'keyboard';
 
-  constructor(private readonly root: HTMLElement) {
+  constructor(private readonly root: HTMLElement, private readonly bindings: Bindings) {
     root.innerHTML = html;
     root.querySelectorAll<HTMLElement>('[data-id]').forEach((e) => { this.el[e.dataset.id!] = e; });
     this.el.arc.style.strokeDasharray = `${ARC} 999`;
@@ -92,7 +92,9 @@ export class Hud {
     this.replay(null);
   }
 
-  setDevice(device: Device): void { this.device = device; this.seen.delete('cam'); this.seen.delete('skip'); }
+  setDevice(device: Device): void { this.device = device; }
+
+  private name(a: Action): string { return this.bindings.label(this.device, a); }
 
   update(m: MatchState, frame: Frame, player: number, project: Project, ballCam: boolean, dt: number): void {
     this.text('blue', String(m.score[0]));
@@ -110,10 +112,9 @@ export class Hud {
     this.toggle('gauge', 'active', me.boosting);
     this.toggle('gauge', 'super', me.supersonic);
     this.text('speed', me.supersonic ? 'Supersonic' : 'Boost');
-    const pad = this.device === 'gamepad';
-    this.text('key1', pad ? 'D-pad down' : 'R');
-    this.text('key2', pad ? 'D-pad up' : 'F');
-    this.text('cam', `${this.device === 'gamepad' ? 'Y' : 'L'}  ${ballCam ? 'Ball cam' : 'Car cam'}`);
+    this.text('key1', this.name('primary'));
+    this.text('key2', this.name('secondary'));
+    this.text('cam', `${this.name('camera')}  ${ballCam ? 'Ball cam' : 'Car cam'}`);
 
     const waiting = m.cars[player].demolished && m.phase === 'play';
     this.text('respawn', waiting ? `Demolished. Back in ${Math.max(1, Math.ceil(m.cars[player].respawn))}` : '');
@@ -191,6 +192,9 @@ export class Hud {
   replay(text: string | null): void {
     this.root.classList.toggle('replaying', text !== null);
     this.text('replayText', text ?? '');
-    this.text('skip', `${this.device === 'gamepad' ? 'A' : 'Space'} to skip`);
+    this.skipHint();
   }
+
+  /** The control or the device can change during a replay. */
+  skipHint(): void { this.text('skip', `${this.name('jump')} to skip`); }
 }

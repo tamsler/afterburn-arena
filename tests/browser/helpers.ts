@@ -3,8 +3,28 @@ import type { Game } from '../../src/game';
 
 declare global { interface Window { game: Game } }
 
-/** Every test fails if the page logs an error. */
-export const test = base.extend<{ errors: string[] }>({
+/**
+ * Every test fails if the page logs an error, and none is heard. Only the way to the speakers is cut:
+ * tests still measure the game's sound before that point.
+ */
+export const test = base.extend<{ errors: string[]; silence: void }>({
+  silence: [async ({ page }, use) => {
+    await page.addInitScript(() => {
+      if (typeof AudioContext === 'undefined') return;
+      const real = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, 'destination')!.get!;
+      const mutes = new WeakMap<AudioContext, GainNode>();
+      Object.defineProperty(AudioContext.prototype, 'destination', { get(this: AudioContext) {
+        let mute = mutes.get(this);
+        if (!mute) {
+          mute = new GainNode(this, { gain: 0 });
+          mute.connect(real.call(this) as AudioNode);
+          mutes.set(this, mute);
+        }
+        return mute;
+      } });
+    });
+    await use();
+  }, { auto: true }],
   errors: [async ({ page }, use) => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(String(e.stack)));
