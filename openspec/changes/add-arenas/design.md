@@ -61,5 +61,5 @@ Orange sand or a red sunset would compete with the Orange team, so the sand is p
 - [Neon changes by accident while its colors move into the table] → The first step only moves them, and is finished when screenshots before and after are the same.
 - [A car, the ball or a trail gets lost on bright ground] → Screenshots of every paint with both teams, of every trail, and of the ball at every quality level, in every arena. The user judges the first bright arena before the others are finished.
 - [Explosions and flashes white out the view in daylight] → Exposure and bloom belong to the arena, and all four goal explosions are checked in each.
-- [Daylight looks flat without real shadows] → The round shadows are darkened to suit the light. Real shadows would cost much on weak computers, and can follow later.
+- [Daylight looks flat without real shadows] → The round shadows stay as they are, and the user judges them in Daylight. Real shadows would cost much on weak computers, and can follow later.
 - [Clouds and northern lights cost time] → They use the noise that the sky already uses, and frame time is compared with the published version in every arena.

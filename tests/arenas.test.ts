@@ -48,6 +48,13 @@ describe('themes', () => {
     expect(soil.blade.toArray()).toEqual(THEMES[id].blade);
   });
 
+  it('has no value that nothing uses', () => {
+    // These belong to the scene or to single particles, so they are not uniforms.
+    const elsewhere = ['dust', 'clod', 'blade', 'exposure', 'bloom', 'bloomFrom', 'vignette', 'hemisphere', 'lights', 'lightPower', 'room', 'reflect'];
+    const uniforms = Object.keys(theme).map((n) => n[1].toLowerCase() + n.slice(2));
+    for (const id of ids) expect(Object.keys(THEMES[id]).sort()).toEqual([...uniforms, ...elsewhere].sort());
+  });
+
   const light = ([r, g, b]: readonly number[]) => 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
   it.each(ids)('%s has lines and marks that stand out from its ground', (id) => {

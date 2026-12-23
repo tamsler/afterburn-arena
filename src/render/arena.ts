@@ -8,6 +8,8 @@ import { GLOW, GLOWING, theme } from './theme';
 
 const { height: H, curve: R, halfLength: L, goalHalfWidth: GW, goalHeight: GH, goalDepth: GD } = ARENA;
 export const MAX_GLOWS = 8;
+/** Nets and pads darken what is behind them on bright ground, so they come before flames and other lights that may be in front. */
+const BACKING = -0.5;
 
 export interface ArenaOptions { crowd: number }
 
@@ -300,7 +302,7 @@ export class ArenaView {
       for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w, uv.getY(i) * h);
       const m = new THREE.Mesh(g, net);
       place(m);
-      m.renderOrder = 1;
+      m.renderOrder = BACKING;
       group.add(m);
     };
     const mid = end * (L + GD / 2);
@@ -598,6 +600,7 @@ export class ArenaView {
       const m = new THREE.Matrix4();
       list.forEach((p, i) => mesh.setMatrixAt(i, m.makeTranslation(p.x, 0.02, p.z)));
       mesh.frustumCulled = false;
+      mesh.renderOrder = BACKING;
       this.padPlates[large ? 1 : 0] = mesh;
       this.group.add(mesh);
     };

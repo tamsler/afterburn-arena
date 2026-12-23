@@ -47,20 +47,31 @@ test('a paused match goes on where it was in another arena', async ({ page }) =>
     const { ground } = (world as unknown as { effects: { ground: { marks: { count: number } } } }).effects;
     return JSON.stringify({ score: m.score, clock: m.clock, ball: m.ball.pos, cars: m.cars.map((c) => c.pos), marks: ground.marks.count });
   });
+  /** How far bloom and the dark edges of the view are from what the arena asks for. */
+  const lens = () => page.evaluate(() => {
+    const w = window.game.world as unknown as { bloom: { threshold: number }; lens: { uniforms: { uVignette: { value: number } } }; theme: { bloomFrom: number; vignette: number } };
+    return [w.bloom.threshold - w.theme.bloomFrom, w.lens.uniforms.uVignette.value - w.theme.vignette];
+  });
+  /** Dust and clods that were thrown up and not cleared away. */
+  const loose = () => page.evaluate(() => {
+    type Part = { capacity: number; start: { getW(i: number): number } };
+    const { ground } = (window.game.world as unknown as { effects: { ground: { dust: Part; clods: Part } } }).effects;
+    return [ground.dust, ground.clods].reduce((n, p) => n + Array.from({ length: p.capacity }, (_, i) => p.start.getW(i)).filter((born) => born > -1000).length, 0);
+  });
   const before = await state();
+  expect(await loose()).toBeGreaterThan(0);
   await page.locator('#menu button', { hasText: 'Settings' }).click();
   await pick(page);
   await page.waitForTimeout(200);
   expect(await state()).toBe(before);
+  expect((JSON.parse(before) as { marks: number }).marks).toBeGreaterThan(0);
   expect((await look(page)).cover).toBe(1);
+  expect(await loose()).toBe(0);
+  expect(await lens()).toEqual([0, 0]);
   // A change of quality rebuilds much of the picture, which must not bring the old arena back.
   await page.locator('[data-key=quality] [data-step="-1"]').click();
   await page.waitForTimeout(100);
-  const { bloom, edge } = await page.evaluate(() => {
-    const w = window.game.world as unknown as { bloom: { threshold: number }; lens: { uniforms: { uVignette: { value: number } } }; theme: { bloomFrom: number; vignette: number } };
-    return { bloom: w.bloom.threshold - w.theme.bloomFrom, edge: w.lens.uniforms.uVignette.value - w.theme.vignette };
-  });
-  expect([bloom, edge]).toEqual([0, 0]);
+  expect(await lens()).toEqual([0, 0]);
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await page.waitForFunction((t) => window.game.match.clock < t, JSON.parse(before).clock as number);

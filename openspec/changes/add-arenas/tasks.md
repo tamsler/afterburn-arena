@@ -27,10 +27,10 @@
 - [x] 5.2 Verify with a test that a match with the same inputs is identical in every arena, and that `src/sim`, `src/bots`, `src/practice` and `src/audio` are unchanged
 - [x] 5.3 Verify that the first change to each arena, later changes, and the first slide and goal after it, cause no noticeable pause
 - [x] 5.4 Compare frame time with the published version in every arena and at every quality level
-- [ ] 5.5 Run all unit tests, and all browser tests in Chrome, Firefox and WebKit
-- [ ] 5.6 Have a different model review the changes against the specs, and verify each finding is fixed or explained
+- [x] 5.5 Run all unit tests, and all browser tests in Chrome, Firefox and WebKit
+- [x] 5.6 Have a different model review the changes against the specs, and verify each finding is fixed or explained
 - [x] 5.7 Update the README, AGENTS.md, the changelog and the version to 1.3.0
-- [ ] 5.8 Have the user play in all four arenas
+- [x] 5.8 Have the user play in all four arenas
 
 ## Workflow follow-up
 
