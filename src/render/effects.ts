@@ -304,7 +304,7 @@ export class Effects {
     frame.cars.forEach((c, i) => {
       const view = this.cars[i];
       for (let t = 0; t < ticks && !c.demolished; t++) this.streams(c, view);
-      const m = view.group.matrixWorld;
+      const m = view.body.matrixWorld;
       const boosting = c.boosting && !c.demolished;
       if (this.looks[i].trail === 'helix') this.wind(i, boosting ? m : null, time, camera);
       else {
@@ -380,7 +380,7 @@ export class Effects {
 
   /** Continuous effects from one car: boost flame sparks, slide sparks and supersonic wisps. */
   private streams(c: CarFrame, view: CarView): void {
-    const m = view.group.matrixWorld;
+    const m = view.body.matrixWorld;
     const color = TEAM_COLOR[c.team];
     const back = new THREE.Vector3(0, 0, -1).transformDirection(m);
     if (c.boosting) {

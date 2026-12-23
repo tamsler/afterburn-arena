@@ -46,6 +46,10 @@ These are the defaults. Choose **Controls** in the main menu or the pause menu t
 
 Choose **Your car** in the main menu to pick a body, paint, accent color, boost trail and goal explosion, with a live preview. The look is saved in your browser and only changes appearance: every car drives the same.
 
+How the four bodies have changed since the first version:
+
+![Vesper, Bruin, Quill and Boulder, each in the first version and in December 2026](docs/car-evolution.jpg)
+
 ## Test and build
 
 ```sh
@@ -69,7 +73,7 @@ Every push to `main` runs the tests, builds the game and publishes it to GitHub 
 | `src/input` | Keyboard and gamepad, and which control does what. |
 | `src/replay` | Recording and playing back goals. |
 | `src/render` | Three.js scene, effects and cameras. |
-| `src/looks.ts` | What a player can choose for their car, as plain data. The bodies are drawn in `src/render/car.ts`, the trails in `effects.ts` and the explosions in `blasts.ts`. |
+| `src/looks.ts` | What a player can choose for their car, as plain data. The bodies are drawn in `src/render/car`, the trails in `effects.ts` and the explosions in `blasts.ts`. |
 | `src/audio` | All sound, made in code. Loudness is set in `LEVEL`, `CAR_LEVEL` and `CROWD_LEVEL`. |
 | `src/ui` | Menus and in-match display. |
 | `openspec` | Specs and change plans. |

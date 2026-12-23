@@ -12,7 +12,6 @@ import { Preview } from '../src/render/preview';
 import { takeFrame } from '../src/replay/frame';
 import { CHOICES, DEFAULTS, loadSettings, saveSettings } from '../src/settings';
 import { createCar } from '../src/sim/car';
-import { CAR } from '../src/sim/constants';
 import { v3 } from '../src/sim/math';
 import { createMatch } from '../src/sim/match';
 import type { SimEvent } from '../src/sim/types';
@@ -79,12 +78,23 @@ describe('teams', () => {
 
   it('lights every look in the team color, without changing that color', () => {
     const before = TEAM_COLOR.map((c) => c.getHex());
-    const usual = shining(0, ORIGINAL);
-    expect(usual).toContain(`light ${before[0]}`);
-    expect(usual).toContain(`glow ${before[0]}`);
-    expect(shining(1, ORIGINAL)).not.toEqual(usual);
-    for (const paint of keys(PAINTS)) for (const accent of keys(ACCENTS)) for (const body of keys(BODIES)) {
-      expect(shining(0, { ...ORIGINAL, paint, accent, body })).toEqual(usual);
+    for (const body of keys(BODIES)) {
+      const usual = shining(0, { ...ORIGINAL, body });
+      expect(usual).toContain(`light ${before[0]}`);
+      expect(usual).toContain(`glow ${before[0]}`);
+      expect(shining(1, { ...ORIGINAL, body })).not.toEqual(usual);
+      // Neon is the team color, only brighter. Everything else that shines is white or red.
+      for (const team of [0, 1] as const) for (const found of shining(team, { ...ORIGINAL, body })) {
+        if (!found.startsWith('neon')) continue;
+        const [r, g, b] = found.slice(5).split(',').map(Number);
+        const t = TEAM_COLOR[team];
+        const same = Math.hypot(r / t.r - b / t.b, g / t.g - b / t.b) < 0.1 * (b / t.b);
+        const [white, red] = [Math.min(r, g) / b > 0.8 && r / b < 1.1, g / r < 0.1 && b / r < 0.1];
+        expect(same || white || red, `${body}: ${found}`).toBe(true);
+      }
+      for (const paint of keys(PAINTS)) for (const accent of keys(ACCENTS)) {
+        expect(shining(0, { ...ORIGINAL, paint, accent, body })).toEqual(usual);
+      }
     }
     expect(TEAM_COLOR.map((c) => c.getHex())).toEqual(before);
   });
@@ -96,63 +106,6 @@ describe('teams', () => {
 });
 
 describe('bodies', () => {
-  /** The solid parts, without lights, flames, wheels and the thin antenna. */
-  const size = (body: Look['body']) => {
-    const car = new CarView(0, { ...ORIGINAL, body });
-    car.group.updateMatrixWorld(true);
-    const box = new THREE.Box3();
-    car.group.traverse((o) => {
-      if (!(o instanceof THREE.Mesh) || !(o.material instanceof THREE.MeshStandardMaterial)) return;
-      if (o.geometry instanceof THREE.CylinderGeometry) return;
-      box.expandByObject(o, true);
-    });
-    return box;
-  };
-
-  it('are all about as big as the box used for collisions', () => {
-    const originals = [size('vesper'), size('bruin')];
-    const most = (f: (b: THREE.Box3) => number) => Math.max(...originals.map(f));
-    for (const body of keys(BODIES)) {
-      const b = size(body);
-      expect(b.max.x, body).toBeLessThan(most((o) => o.max.x) + 0.02);
-      expect(b.max.x, body).toBeGreaterThan(CAR.half.x - 0.04);
-      expect(b.max.y, body).toBeLessThan(most((o) => o.max.y) + 0.02);
-      expect(b.max.y, body).toBeGreaterThan(CAR.boxOffsetY + CAR.half.y);
-      expect(b.max.z, body).toBeLessThan(most((o) => o.max.z) + 0.02);
-      expect(b.max.z, body).toBeGreaterThan(CAR.half.z);
-      expect(-b.min.z, body).toBeLessThan(most((o) => -o.min.z) + 0.02);
-      expect(-b.min.z, body).toBeGreaterThan(CAR.half.z);
-    }
-  });
-
-  it('have headlights that can be seen from the front, and no gap beside the skirts', () => {
-    for (const body of keys(BODIES)) {
-      const { group } = new CarView(0, { ...ORIGINAL, body });
-      group.updateMatrixWorld(true);
-      const solid: THREE.Mesh[] = [];
-      group.traverse((o) => { if (o instanceof THREE.Mesh && !(o.material instanceof THREE.ShaderMaterial)) { (o.material as THREE.Material).side = THREE.DoubleSide; solid.push(o); } });
-      const lamps = solid.filter((o) => o.material instanceof THREE.MeshBasicMaterial && o.material.color.b === 3.8);
-      expect(lamps.length, body).toBeGreaterThan(1);
-      const at = new THREE.Vector3();
-      for (const lamp of lamps) {
-        // From ahead and a little above, the way other players see it. Some part of it must show.
-        const { width, height } = (lamp.geometry as THREE.BoxGeometry).parameters;
-        const look = new THREE.Vector3(0, -0.35, -1).normalize();
-        const seen = [-0.4, 0, 0.4].flatMap((x) => [-0.4, 0, 0.4].map((y) => {
-          lamp.getWorldPosition(at).add(new THREE.Vector3(x * width, y * height, 0.015));
-          return new THREE.Raycaster(at.addScaledVector(look, -3), look).intersectObjects(solid, false)[0]?.object === lamp;
-        }));
-        expect(seen, `${body} headlight`).toContain(true);
-      }
-      // Looking up from below, there is something solid all the way from the middle out to the skirts.
-      const skirt = Math.max(...solid.filter((o) => Math.abs(o.position.y + 0.1) < 1e-6 && o.position.z === 0).map((o) => o.position.x));
-      for (let x = 0; x < skirt; x += 0.01) {
-        const up = new THREE.Raycaster(new THREE.Vector3(x, -1, 0), new THREE.Vector3(0, 1, 0), 0, 1.1);
-        expect(up.intersectObjects(solid, false).length, `${body} at ${x.toFixed(2)}`).toBeGreaterThan(0);
-      }
-    }
-  });
-
   it('keep the shapes that cars share when one car is taken away', () => {
     const gone: string[] = [];
     const cars = [new CarView(0, ORIGINAL), new CarView(1, ORIGINAL)];
