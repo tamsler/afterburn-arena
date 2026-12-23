@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { iceCrown, SNOW } from '../src/render/goals/icecrown';
+import { neonGate } from '../src/render/goals/neongate';
+import { stadiumGoal } from '../src/render/goals/stadium';
 import { FIRES, sunGate } from '../src/render/goals/sungate';
 import { insideShape, LOOSE } from '../src/render/goals/inside';
-import { mouthEdge } from '../src/render/goals/parts';
+import { KINDS, mouthEdge } from '../src/render/goals/parts';
 import { danger, GoalReactions, SHOW } from '../src/render/goals/reactions';
 import { ARENA, BALL } from '../src/sim/constants';
 import { sampleArena } from '../src/sim/arena';
@@ -26,7 +29,7 @@ function points(g: THREE.BufferGeometry, fine = 6): number[][] {
   }
   return out;
 }
-const SOLID = { 'lit edge': mouthEdge(), 'sun gate': sunGate() };
+const SOLID = { 'lit edge': mouthEdge(), 'neon gate': neonGate(), 'stadium goal': stadiumGoal(), 'sun gate': sunGate(), 'ice crown': iceCrown() };
 
 describe('shape of the goals', () => {
   it('has a lit edge exactly around the opening the ball fits through', () => {
@@ -47,7 +50,7 @@ describe('shape of the goals', () => {
   });
 
   it('has nothing solid behind the cloth where it billows', () => {
-    const beside = points(SOLID['sun gate']).filter(([x, y]) => Math.abs(x) < GW + 1.5 && y < GH + 1.5);
+    const beside = [...points(SOLID['sun gate']), ...points(SOLID['stadium goal'])].filter(([x, y]) => Math.abs(x) < GW + 1.5 && y < GH + 1.5);
     expect(Math.max(...beside.map(([, , z]) => z))).toBeLessThan(LOOSE);
   });
 
@@ -74,6 +77,33 @@ describe('shape of the goals', () => {
       const drawn = Math.hypot(uv.getX(i) - uv.getX(j), uv.getY(i) - uv.getY(j));
       if (real > 0.05) expect(Math.abs(drawn / real - 1), `${v(i).toArray()} to ${v(j).toArray()}`).toBeLessThan(0.25);
     }
+  });
+
+  it.each(Object.entries(SOLID))('gives the %s a valid surface everywhere', (_, shape) => {
+    for (const name of ['position', 'normal', 'color', 'aSurf', 'aKind']) {
+      expect(shape.getAttribute(name).array.every(Number.isFinite), name).toBe(true);
+    }
+    const n = shape.getAttribute('normal');
+    for (let i = 0; i < n.count; i++) expect(Math.hypot(n.getX(i), n.getY(i), n.getZ(i))).toBeCloseTo(1, 3);
+    expect(n.count / 3).toBeLessThan(8000);
+  });
+
+  it('leaves the banners room to wave without reaching into the field', () => {
+    const g = SOLID['stadium goal'];
+    const [p, kind] = [g.getAttribute('position'), g.getAttribute('aKind')];
+    const banner = Array.from({ length: p.count }, (_, i) => i).filter((i) => kind.getX(i) === KINDS.cloth);
+    expect(banner.length).toBeGreaterThan(100);
+    expect(Math.min(...banner.map((i) => p.getZ(i)))).toBeGreaterThan(0.5 + 0.05);
+  });
+
+  it('lets the show of every goal reach all of its parts while it lasts', () => {
+    for (const g of Object.values(SOLID)) {
+      const kind = g.getAttribute('aKind');
+      const waits = Array.from({ length: kind.count }, (_, i) => kind.getZ(i));
+      expect(Math.min(...waits)).toBeGreaterThanOrEqual(0);
+      expect(Math.max(...waits)).toBeLessThan(SHOW / 2);
+    }
+    for (const { at: [x, y, z], wait } of SNOW) { expect(Math.abs(x)).toBeLessThan(14); expect(y).toBeGreaterThan(GH); expect(z).toBeGreaterThanOrEqual(0); expect(wait).toBeLessThan(SHOW / 2); }
   });
 
   it('burns its fires above the pylons', () => {

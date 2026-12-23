@@ -128,7 +128,7 @@ function stage(look: Partial<Look> = {}) {
     uGlowColor: { value: Array.from({ length: MAX_GLOWS }, () => new THREE.Color()) },
     uShade: { value: Array.from({ length: 5 }, () => new THREE.Vector4()) },
   };
-  const arena = { glows, celebrate: vi.fn(), hit: vi.fn(), goals: { score: vi.fn(), calm: vi.fn(), fires: () => [] } } as unknown as ArenaView;
+  const arena = { glows, celebrate: vi.fn(), hit: vi.fn(), goals: { score: vi.fn(), calm: vi.fn(), loose: () => [] } } as unknown as ArenaView;
   const cars = match.cars.map((c, i) => new CarView(c.team, looks[i]));
   const effects = new Effects(cars, match.cars.map((c) => c.team), looks, arena, 3000, { marks: 500, dust: 200, clods: 300, rate: 1 });
   const at = (time: number) => takeFrame(match, time);
@@ -183,8 +183,8 @@ describe('goal explosions', () => {
     const emit = vi.spyOn(Particles.prototype, 'emit');
     const count = (fires: boolean) => {
       const s = stage({ blast: 'geyser' });
-      const { goals } = (s.effects as unknown as { arena: { goals: { fires(): unknown[]; score: unknown } } }).arena;
-      goals.fires = () => (fires ? [{ x: 11, y: 11, z: 52 }, { x: -11, y: 11, z: 52 }] : []);
+      const { goals } = (s.effects as unknown as { arena: { goals: { loose(): unknown[]; score: unknown } } }).arena;
+      goals.loose = () => (fires ? [11, -11].flatMap((x) => [0.9, 1.7].map((wait) => ({ what: 'sparks', at: { x, y: 11, z: 52 }, wait }))) : []);
       s.run(0.9, 1);
       emit.mockClear();
       s.effects.event(goal(0), s.at(1));

@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { floorCurve, outlinePoints } from '../sim/arena';
 import { ARENA } from '../sim/constants';
 import { createPads } from '../sim/pads';
-import type { Team } from '../sim/types';
 import type { Frame } from '../replay/frame';
 import { Goals } from './goals/goals';
 import { GLSL, TEAM_COLOR } from './palette';
@@ -10,7 +9,7 @@ import { GLOW, GLOWING, theme } from './theme';
 
 const { height: H, curve: R, halfLength: L, goalHalfWidth: GW, goalHeight: GH, goalDepth: GD } = ARENA;
 export const MAX_GLOWS = 8;
-/** Nets and pads darken what is behind them on bright ground, so they come before flames and other lights that may be in front. */
+/** Pads darken what is behind them on bright ground, so they come before flames and other lights that may be in front. */
 const BACKING = -0.5;
 
 export interface ArenaOptions { crowd: number }
@@ -55,7 +54,7 @@ export class ArenaView {
   constructor(options: ArenaOptions) {
     this.padLevel = this.pads.map(() => 1);
     this.group.add(this.floor(), this.walls(), this.ceilingGrid(), this.sky());
-    this.goals = new Goals(this.shared, [this.goal(-1), this.goal(1)]);
+    this.goals = new Goals(this.shared);
     this.group.add(this.goals.group);
     this.stands();
     this.lightRig();
@@ -285,53 +284,6 @@ export class ArenaView {
     }));
     mesh.renderOrder = 1;
     return mesh;
-  }
-
-  private goal(end: 1 | -1): THREE.Object3D {
-    const group = new THREE.Group();
-    const team: Team = end === -1 ? 0 : 1;
-    const color = TEAM_COLOR[team];
-    const net = this.material({
-      glowing: true, side: THREE.DoubleSide, uniforms: { uColor: { value: color } },
-      fragment: /* glsl */ `
-        uniform vec3 uColor;
-        void main() {
-          float g = max(gridLine(vUv.x, 0.55, 0.022), gridLine(vUv.y, 0.55, 0.022));
-          float depth = smoothstep(${L.toFixed(1)}, ${(L + GD).toFixed(1)}, abs(vPos.z));
-          float scan = smoothstep(0.75, 1.0, sin(vPos.y * 1.6 - uTime * 2.5));
-          vec3 c = uColor * (g * (0.55 + 0.5 * scan) + 0.05 + 0.06 * depth);
-          // Between its strings a net has to darken a bright background too, or its color would not be seen.
-          vec4 lit = glowing(c * (1.0 + uExcite * 1.5) + uFlash * g * 0.3);
-          gl_FragColor = vec4(lit.rgb, max(lit.a, uCover * 0.72));
-        }`,
-    });
-    const panel = (w: number, h: number, place: (m: THREE.Mesh) => void) => {
-      const g = new THREE.PlaneGeometry(w, h);
-      const uv = g.getAttribute('uv');
-      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w, uv.getY(i) * h);
-      const m = new THREE.Mesh(g, net);
-      place(m);
-      m.renderOrder = BACKING;
-      group.add(m);
-    };
-    const mid = end * (L + GD / 2);
-    panel(GW * 2, GH, (m) => m.position.set(0, GH / 2, end * (L + GD)));
-    for (const sx of [-1, 1]) panel(GD, GH, (m) => { m.position.set(sx * GW, GH / 2, mid); m.rotation.y = Math.PI / 2; });
-    panel(GW * 2, GD, (m) => { m.position.set(0, GH, mid); m.rotation.x = Math.PI / 2; });
-
-    // Frame behind the lit edge of the mouth.
-    const casing = new THREE.MeshStandardMaterial({ color: 0x10141c, metalness: 0.9, roughness: 0.35 });
-    const bar = (w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material) => {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
-      mesh.position.set(x, y, z);
-      group.add(mesh);
-    };
-    const z = end * (L + 0.05);
-    for (const sx of [-1, 1]) {
-      bar(0.5, GH + 0.7, 0.4, sx * (GW + 0.45), (GH + 0.7) / 2, z + end * 0.3, casing);
-    }
-    bar(GW * 2 + 1.4, 0.5, 0.4, 0, GH + 0.5, z + end * 0.3, casing);
-    return group;
   }
 
   /** Banked seating with light strips, a barrier with a moving LED ribbon, and a roof ring. */

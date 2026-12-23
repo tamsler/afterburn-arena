@@ -13,14 +13,14 @@
 
 ## 3. First verdict
 
-- [ ] 3.1 Have the user play in Dunes, and adjust the goals until they approve them
+- [x] 3.1 Have the user play in Dunes, and adjust the goals until they approve them
 
 ## 4. The other goals
 
-- [ ] 4.1 Build Neon's gate, with pulses that race outward after a goal
-- [ ] 4.2 Build Daylight's stadium goal, with a display that says "GOAL", banners that whip and a net that billows
-- [ ] 4.3 Build Aurora's ice crown, with crystals that flash one after the other while snow falls from them
-- [ ] 4.4 Remove the old goals
+- [x] 4.1 Build Neon's gate, with pulses that race outward after a goal
+- [x] 4.2 Build Daylight's stadium goal, with a display that says "GOAL", banners that whip and a net that billows
+- [x] 4.3 Build Aurora's ice crown, with crystals that flash one after the other while snow falls from them
+- [x] 4.4 Remove the old goals
 
 ## 5. Checks
 

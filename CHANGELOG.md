@@ -2,6 +2,17 @@
 
 Each version has its own section, newest first. The numbers are explained in [AGENTS.md](AGENTS.md).
 
+## 1.4.0
+
+Every arena has goals of its own.
+
+- **Neon:** a gate of dark metal with lit edges, around a tunnel of light.
+- **Daylight:** white posts and a rope net under a steel arch, with banners and a display.
+- **Dunes:** stone pylons with glowing carvings, fire and a sun disc, with woven cloth inside.
+- **Aurora:** a crown of ice crystals around a tunnel of cracked black ice.
+- Goals get livelier when a shot comes in, and each puts on its own show after a goal, also in the replay.
+- The opening, the posts and the bar are exactly where they were. A lit edge shows them.
+
 ## 1.3.0
 
 Three new arenas. Choose one in the settings, even in the middle of a match.

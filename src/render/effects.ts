@@ -40,6 +40,8 @@ const HELIX_PITCH = 3;
 const PULSE = 0.085;
 
 /** Turns frames and events into particles, trails and explosions. It knows nothing about the match. */
+const SNOW = new THREE.Color(0.75, 0.85, 1);
+
 export class Effects {
   readonly group = new THREE.Group();
   private readonly particles: Particles;
@@ -295,9 +297,11 @@ export class Effects {
         out.soil = this.thrown;
         this.arena.celebrate(color);
         this.arena.goals.score(e.pos, color);
-        // Sparks fly from the fires as the show reaches them.
-        for (const at of this.arena.goals.fires(e.pos)) {
-          for (const wait of [0.9, 1.7]) this.later.push({ at: time + wait, stage: () => this.burst(at, 36, 15, { color: color.clone().multiplyScalar(1.8), size: 0.17, life: 1.3, drag: 1, gravity: -9, streak: 0.7 }, up, 0.5) });
+        for (const { what, at, wait } of this.arena.goals.loose(e.pos)) {
+          this.later.push({ at: time + wait, stage: () => {
+            if (what === 'sparks') this.burst(at, 36, 15, { color: color.clone().multiplyScalar(1.8), size: 0.17, life: 1.3, drag: 1, gravity: -9, streak: 0.7 }, up, 0.5);
+            else this.burst(at, 26, 2.4, { color: SNOW, size: 0.24, life: 2.8, drag: 1.5, gravity: -3.4, streak: 0.04, lead: 0.7 });
+          } });
         }
         this.confettiUntil = time + 2.2;
         this.confettiColor = color;

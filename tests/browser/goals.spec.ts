@@ -78,18 +78,20 @@ test('changing the arena with a goal in view shows other goals and builds nothin
     return { shown, programs: w.renderer.info.programs.length };
   });
   const neon = await state();
+  const seen = new Set([neon.shown]);
   for (const id of [...Object.keys(ARENAS).reverse(), 'dunes']) {
     await page.evaluate((a) => (window.game.world as unknown as Inside).setArena(a), id);
     await page.waitForTimeout(100);
     const now = await state();
     expect(now.programs).toBe(neon.programs);
-    if (id === 'dunes') expect(now.shown).not.toBe(neon.shown);
+    seen.add(now.shown);
   }
+  expect(seen.size).toBe(Object.keys(ARENAS).length);
 });
 
-test('no pixel of a goal is infinitely bright, wherever it is seen from', async ({ page }) => {
+for (const arena of Object.keys(ARENAS)) test(`no pixel of a goal in ${arena} is infinitely bright, wherever it is seen from`, async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 560 });
-  await inDunes(page);
+  await page.addInitScript((a) => localStorage.setItem('afterburn-arena:settings', JSON.stringify({ arena: a })), arena);
   await page.goto('/?debug');
   await page.waitForFunction(() => window.game?.mode === 'menu');
   await page.waitForTimeout(300);

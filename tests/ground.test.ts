@@ -278,7 +278,7 @@ describe('strikes on the ground', () => {
     m.cars[0].wheels = [0.3, 0.3, 0.3, 0.3];
     const looks = m.cars.map(() => ORIGINAL);
     const cars = m.cars.map((c) => new CarView(c.team, ORIGINAL));
-    const stub = { ...(arena as object), celebrate: vi.fn(), hit: vi.fn(), goals: { score: vi.fn(), calm: vi.fn(), fires: () => [] } } as unknown as ArenaView;
+    const stub = { ...(arena as object), celebrate: vi.fn(), hit: vi.fn(), goals: { score: vi.fn(), calm: vi.fn(), loose: () => [] } } as unknown as ArenaView;
     const effects = new Effects(cars, m.cars.map((c) => c.team), looks, stub, 3000, { ...LIMITS, rate });
     const ground = (effects as unknown as { ground: Ground }).ground;
     const { dust, clods } = ground as unknown as { dust: ParticleBuffer; clods: ParticleBuffer };
@@ -343,7 +343,7 @@ describe('strikes on the ground', () => {
     const m = playing();
     const frame = takeFrame(m, 1);
     const cars = m.cars.map((c) => new CarView(c.team, ORIGINAL));
-    const effects = new Effects(cars, m.cars.map((c) => c.team), cars.map(() => ORIGINAL), { ...arena, celebrate() {}, goals: { score: vi.fn(), calm: vi.fn(), fires: () => [] } } as unknown as ArenaView, 500, LIMITS);
+    const effects = new Effects(cars, m.cars.map((c) => c.team), cars.map(() => ORIGINAL), { ...arena, celebrate() {}, goals: { score: vi.fn(), calm: vi.fn(), loose: () => [] } } as unknown as ArenaView, 500, LIMITS);
     const demo = (y: number, time = 1) => effects.event({ type: 'demo', car: 0, by: 1, pos: v3(3, y, -10), vel: v3() }, { ...frame, time }).soil;
     expect(demo(0.3)).toBeGreaterThan(0.9);
     expect(demo(1.8)).toBeLessThan(demo(0.3));

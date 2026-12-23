@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { ArenaId } from '../../arenas';
 import { ARENA } from '../../sim/constants';
 import { GLSL } from '../palette';
 import { EDGE } from './parts';
@@ -67,41 +68,81 @@ export function insideShape(): THREE.BufferGeometry {
   return g;
 }
 
+/** The number under which the shader knows the inside of each arena's goal. */
+export const INSIDES: Record<ArenaId, number> = { neon: 0, daylight: 1, dunes: 2, aurora: 3 };
+
 /**
- * Cloth inside the goal. It hangs almost still, and billows outward when a goal explodes in front of it.
+ * The inside of the goals. Net and cloth hang almost still, and billow outward when a goal explodes in front of them.
  * What is interpolated is `centroid`: a wall seen from its edge covers only a sliver of a pixel, and values taken
  * from the middle of that pixel can be infinite. Bloom would make a white flash of it.
  */
-export const insideMaterial = (shared: Record<string, THREE.IUniform>, reactions: Reactions): THREE.ShaderMaterial => new THREE.ShaderMaterial({
+export const insideMaterial = (shared: Record<string, THREE.IUniform>, reactions: Reactions, look: THREE.IUniform<number>): THREE.ShaderMaterial => new THREE.ShaderMaterial({
   side: THREE.DoubleSide,
-  uniforms: { ...shared, ...reactions },
+  uniforms: { ...shared, ...reactions, uInside: look },
   vertexShader: /* glsl */ `
-    uniform float uTime;
+    uniform float uTime; uniform int uInside;
     ${REACT}
     uniform vec3 uBlast[2];
-    centroid varying vec2 vAt; centroid varying vec3 vIn; centroid varying float vSwell; flat varying int vEnd;
+    centroid varying vec2 vAt; centroid varying vec3 vIn; centroid varying float vSwell; centroid varying float vFar; flat varying int vEnd;
     void main() {
       vEnd = goalEnd(modelMatrix);
       vAt = uv; vIn = position;
+      vFar = distance(position, uBlast[vEnd]);
       // It is fixed to the posts and to the ground, and only ever gives way outward, so nothing passes through it.
-      float loose = smoothstep(${LOOSE.toFixed(1)}, 3.8, position.z) * smoothstep(0.1, 2.2, position.y);
-      float d = distance(position, uBlast[vEnd]);
-      float age = uAge[vEnd] - d * 0.03;
-      float swell = age > 0.0 ? exp(-age * 1.5) * (0.55 + 0.45 * cos(age * 9.0 - d * 0.5)) * (1.0 - exp(-age * 14.0)) : 0.0;
+      float loose = uInside == 1 || uInside == 2 ? smoothstep(${LOOSE.toFixed(1)}, 3.8, position.z) * smoothstep(0.1, 2.2, position.y) : 0.0;
+      float age = uAge[vEnd] - vFar * 0.03;
+      float swell = age > 0.0 ? exp(-age * 1.5) * (0.55 + 0.45 * cos(age * 9.0 - vFar * 0.5)) * (1.0 - exp(-age * 14.0)) : 0.0;
       vSwell = loose * (swell + 0.035 * (1.0 + sin(uTime * 0.9 + uv.x * 0.7 + uv.y * 0.4)));
       vec3 out3 = normalize(position - vec3(0.0, 2.2, 3.5));
       gl_Position = projectionMatrix * modelViewMatrix * vec4(position + out3 * vSwell * 1.1, 1.0);
     }`,
   fragmentShader: /* glsl */ `${GLSL}
     ${REACT}
-    uniform float uExcite; uniform vec3 uFlash;
-    centroid varying vec2 vAt; centroid varying vec3 vIn; centroid varying float vSwell; flat varying int vEnd;
-    void main() {
-      vec3 team = goalColor(vEnd, 0.0);
-      float px = max(fwidth(vAt.x), fwidth(vAt.y));
-      // Woven bands: stepped diamonds, framed by borders with a zigzag.
-      vec2 q = vAt;
-      vec2 cell = abs(fract(q / 1.6) - 0.5) * 2.0;
+    uniform float uExcite; uniform vec3 uFlash; uniform int uInside;
+    centroid varying vec2 vAt; centroid varying vec3 vIn; centroid varying float vSwell; centroid varying float vFar; flat varying int vEnd;
+
+    /** Distance to the nearest border between cells around scattered points: straight, like cracks in ice. */
+    float shatter(vec2 p) {
+      vec2 n = floor(p), f = fract(p), near = vec2(0.0), at = vec2(0.0);
+      float d = 8.0;
+      for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+        vec2 g = vec2(float(i), float(j));
+        vec2 r = g + vec2(hash(n + g), hash(n + g + 31.7)) - f;
+        if (dot(r, r) < d) { d = dot(r, r); near = r; at = g; }
+      }
+      d = 8.0;
+      for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) {
+        vec2 g = at + vec2(float(i), float(j));
+        vec2 r = g + vec2(hash(n + g), hash(n + g + 31.7)) - f;
+        vec2 to = r - near;
+        if (dot(to, to) > 0.00001) d = min(d, dot(0.5 * (near + r), normalize(to)));
+      }
+      return d;
+    }
+    /** Frames of light one behind the other, and hexagons at the end. */
+    vec3 tunnel(vec3 team, float px) {
+      float frame = gridLine(vIn.z - 0.75, 1.5, 0.05) * step(vIn.z, ${FLAT.toFixed(1)});
+      float run = pulse(vIn.z * 0.17 - uRun[vEnd] * 1.1, 6.0);
+      float hex = 1.0 - smoothstep(0.02, 0.05 + px * 0.8, hexEdge(vAt / 1.1));
+      hex = mix(0.22, hex, 1.0 - smoothstep(0.1, 0.5, px));
+      float ring = pulse(length(vec2(vIn.x, vIn.y - 2.6)) * 0.2 - uRun[vEnd] * 0.8, 5.0);
+      float back = smoothstep(${(FLAT - 0.4).toFixed(1)}, ${(FLAT + 0.6).toFixed(1)}, vIn.z);
+      return vec3(0.004, 0.006, 0.014) + team * (0.05 * vIn.z / ${GD.toFixed(1)} + frame * (0.4 + 1.2 * run) + hex * (0.035 + back * (0.17 + 0.5 * ring)));
+    }
+    /** Rope knotted into diamonds, in front of dark cloth. */
+    vec3 net(vec3 team, float px) {
+      vec2 r = vec2(vAt.x + vAt.y, vAt.x - vAt.y) * 0.7071;
+      float rope = max(gridLine(r.x, 0.6, 0.02), gridLine(r.y, 0.6, 0.02));
+      vec2 k = abs(fract(r / 0.6 - 0.5) - 0.5) * 0.6;
+      float knot = (1.0 - smoothstep(0.035, 0.05 + px, length(k))) * (1.0 - smoothstep(0.02, 0.06, px));
+      float fold = 0.8 + 0.2 * sin(vAt.x * 2.4 + sin(vAt.y * 0.8)) + vSwell * 0.5;
+      vec3 c = team * vec3(0.26, 0.21, 0.27) * fold * (0.6 + 0.4 * vIn.z / ${GD.toFixed(1)}) + vec3(0.008);
+      c = mix(c, vec3(0.44, 0.47, 0.50) * (0.8 + 0.2 * fold), max(rope * 0.8, knot));
+      return mix(c, team * 0.8, 1.0 - smoothstep(0.42, 0.46, vIn.z));
+    }
+    /** Woven bands with stepped diamonds, and hems that glow. */
+    vec3 cloth(vec3 team, float px) {
+      vec2 cell = abs(fract(vAt / 1.6) - 0.5) * 2.0;
       vec2 stair = floor(cell * 5.0 + 0.001) / 5.0;
       float s = stair.x + stair.y;
       float diamond = step(0.75, s) - step(1.05, s);
@@ -109,18 +150,34 @@ export const insideMaterial = (shared: Record<string, THREE.IUniform>, reactions
       // From afar the pattern would shimmer, so it fades to an even color, bright enough to tell the teams apart.
       float fine = 1.0 - smoothstep(0.03, 0.16, px);
       diamond = mix(1.5, diamond, fine); core = mix(0.25, core, fine);
-      float thread = 1.0 + 0.16 * sin(q.x * 70.0) * sin(q.y * 70.0) * (1.0 - smoothstep(0.004, 0.03, px));
-      float fold = 0.78 + 0.22 * sin(q.x * 1.9 + 0.6 * sin(q.y * 0.9)) + vSwell * 0.5;
+      float thread = 1.0 + 0.16 * sin(vAt.x * 70.0) * sin(vAt.y * 70.0) * (1.0 - smoothstep(0.004, 0.03, px));
+      float fold = 0.78 + 0.22 * sin(vAt.x * 1.9 + 0.6 * sin(vAt.y * 0.9)) + vSwell * 0.5;
       vec3 c = (vec3(0.042, 0.029, 0.026) + team * (diamond * 0.085 + core * 0.2)) * thread * fold;
-      // Hems that glow, seen one behind the other through the mouth.
-      // The derivative in gridLine is only defined outside of a condition.
       float hem = gridLine(vIn.z - 1.1, 2.2, 0.03) * step(vIn.z, ${FLAT.toFixed(1)});
       float beat = pulse(uRun[vEnd] * 0.5 - vIn.z * 0.09, 3.0);
-      c += team * hem * (0.22 + 0.5 * beat * (0.4 + uNear[vEnd]) + 1.6 * showing(vEnd));
+      return c + team * hem * (0.22 + 0.5 * beat * (0.4 + uNear[vEnd]) + 1.6 * showing(vEnd));
+    }
+    /** Black ice with cracks, lit from deep inside. The light of a goal runs through it. */
+    vec3 ice(vec3 team, float px) {
+      float a = shatter(vAt * 0.42), b = shatter(vAt * 1.1 + 7.0);
+      float wide = 1.0 - smoothstep(0.012, 0.022 + px * 0.42, a);
+      float thin = (1.0 - smoothstep(0.015, 0.03 + px * 1.1, b)) * (1.0 - smoothstep(0.1, 0.4, px));
+      float crack = wide + 0.3 * thin + 0.5 * exp(-a * 9.0);
+      float cloud = noise(vAt * 0.8 + 3.0);
+      float deep = vIn.z / ${GD.toFixed(1)};
+      float wave = vFar - uAge[vEnd] * 9.0;
+      float flash = 3.0 * exp(-wave * wave * 0.25) * showing(vEnd);
+      return vec3(0.010, 0.018, 0.030) * (0.6 + cloud) + team * (0.03 + 0.08 * deep) * (0.35 + cloud)
+        + mix(team, vec3(0.7, 0.8, 0.9), 0.05) * crack * (0.14 + 0.32 * deep + flash) * (0.75 + 0.25 * sin(uRun[vEnd] * 2.9 + cloud * 9.0));
+    }
+    void main() {
+      vec3 team = goalColor(vEnd, 0.0);
+      float px = max(fwidth(vAt.x), fwidth(vAt.y));
+      vec3 c = uInside == 0 ? tunnel(team, px) : uInside == 1 ? net(team, px) : uInside == 2 ? cloth(team, px) : ice(team, px);
       // Light from the edge of the mouth, and shade in the corners.
       c += team * exp(-vIn.z * 0.9) * 0.05;
       c *= 0.55 + 0.45 * smoothstep(0.0, 1.6, vIn.y);
-      c *= 1.0 + 0.5 * uNear[vEnd] + 1.3 * showing(vEnd) + 0.3 * uExcite;
+      c *= 1.0 + 0.5 * uNear[vEnd] + (uInside == 1 ? 0.5 : 1.3) * showing(vEnd) + 0.3 * uExcite;
       gl_FragColor = vec4(c + uFlash * 0.05, 1.0);
     }`,
 });
