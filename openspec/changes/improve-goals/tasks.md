@@ -24,12 +24,12 @@
 
 ## 5. Checks
 
-- [ ] 5.1 Verify in every arena and at both ends, with pictures, the ball in front of and inside the goal, cars of both teams in the mouth, a boost flame in front of it, all four goal explosions, and every quality level
-- [ ] 5.2 Verify that Neon looks as published when the goals and the glass around them are left out, that `src/sim`, `src/bots`, `src/practice` and `src/audio` are unchanged, and that the same match still goes the same way in every arena
-- [ ] 5.3 Compare frame time with the published version, facing a goal, in every arena and at every quality level, and verify that the first look at a goal and the first show cause no pause
-- [ ] 5.4 Run all unit tests, and all browser tests in Chrome, Firefox and WebKit
-- [ ] 5.5 Have a different model review the changes against the specs, and verify each finding is fixed or explained
-- [ ] 5.6 Update the README, AGENTS.md, the changelog and the version to 1.4.0
+- [x] 5.1 Verify in every arena and at both ends, with pictures, the ball in front of and inside the goal, cars of both teams in the mouth, a boost flame in front of it, all four goal explosions, and every quality level
+- [x] 5.2 Verify that Neon looks as published when the goals and the glass around them are left out, that `src/sim`, `src/bots`, `src/practice` and `src/audio` are unchanged, and that the same match still goes the same way in every arena
+- [x] 5.3 Compare frame time with the published version, facing a goal, in every arena and at every quality level, and verify that the first look at a goal and the first show cause no pause
+- [x] 5.4 Run all unit tests, and all browser tests in Chrome, Firefox and WebKit
+- [x] 5.5 Have a different model review the changes against the specs, and verify each finding is fixed or explained
+- [x] 5.6 Update the README, AGENTS.md, the changelog and the version to 1.4.0
 - [ ] 5.7 Have the user play in all four arenas
 
 ## Workflow follow-up
