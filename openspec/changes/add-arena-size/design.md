@@ -50,7 +50,7 @@ The kickoff places keep their distance from the ball, so the first seconds feel 
 
 ### More pads in Large
 
-Large has about 60 pads instead of 44, in line with its larger area, placed by hand around the same pattern and mirrored for both teams. Moving today's pads outward, as in the trial, makes the ways between them a fifth longer and leaves bots and players short of boost.
+Large has 66 pads instead of 44, in line with its larger area, placed by hand around the same pattern and mirrored for both teams. Moving today's pads outward, as in the trial, makes the ways between them a fifth longer and leaves bots and players short of boost.
 
 ### Bots are tuned after the size is approved
 

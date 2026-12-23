@@ -2,6 +2,13 @@
 
 Each version has its own section, newest first. The numbers are explained in [AGENTS.md](AGENTS.md).
 
+## 1.6.0
+
+Play in a larger arena.
+
+- **Arena size** in the settings: **Standard**, as before, or **Large**, which is 20% longer and wider and has more boost pads. It works with every arena and suits 2v2 best.
+- The size applies to matches and free play from the next start. Training always uses the Standard size, so its shots and your best results stay the same.
+
 ## 1.5.0
 
 Fly where you point, stay on the walls, and hear every arena.

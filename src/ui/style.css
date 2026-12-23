@@ -151,6 +151,10 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #02030a; }
 [data-screen="controls"] .rows > button { min-height: 42px; font-size: 18px; }
 [data-screen="controls"] .rows > .focus { transform: none; }
 #menu[data-screen="controls"] .hint { margin-top: 6px; line-height: 18px; }
+/* The settings have the most rows of all lists. */
+#menu[data-screen="settings"] h2 { margin-bottom: 16px; font-size: 44px; }
+[data-screen="settings"] .rows { gap: 6px; }
+[data-screen="settings"] .rows > button, [data-screen="settings"] .choice { min-height: 46px; font-size: 18px; }
 [data-screen="results"] td, [data-screen="results"] thead th + th { text-align: right !important; font-variant-numeric: tabular-nums; }
 #menu tbody tr[class] th { border-left: 5px solid var(--team); }
 #menu tr.me { background: rgba(140, 170, 230, 0.13); }
@@ -169,7 +173,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #02030a; }
 #error p { margin: 0; max-width: 56ch; line-height: 1.55; color: var(--dim); }
 @media (max-height: 760px) {
   #menu h1 { font-size: 72px; margin-bottom: 20px; }
-  .rows > button, .choice { min-height: 44px; font-size: 18px; }
+  .rows > button, .choice, [data-screen="settings"] .rows > button, [data-screen="settings"] .choice { min-height: 44px; font-size: 18px; }
   .rows > button.primary { min-height: 54px; }
   #menu th, #menu td { padding: 6px 14px; font-size: 15px; }
 }

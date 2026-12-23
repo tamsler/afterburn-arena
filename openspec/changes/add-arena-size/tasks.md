@@ -2,17 +2,17 @@
 
 ## 1. The size becomes part of a match
 
-- [ ] 1.1 Record the end state of matches with fixed seeds, in 1v1, 2v2 and training, and fixed views of all arenas from version 1.5.0, as the reference for this group
-- [ ] 1.2 Add the table of sizes with Standard only, give each match its field, and pass it to walls, goals, pads, kickoff, respawns, bots and practice, and verify that all existing tests pass with unchanged expectations and that the end states equal the reference
-- [ ] 1.3 Let drawing, cameras, tracks and sound take the field from the running session, with the lengths in shaders as uniforms, and verify that the fixed views equal the reference
+- [x] 1.1 Record the end state of matches with fixed seeds, in 1v1, 2v2 and training, and fixed views of all arenas from version 1.5.0, as the reference for this group
+- [x] 1.2 Add the table of sizes with Standard only, give each match its field, and pass it to walls, goals, pads, kickoff, respawns, bots and practice, and verify that all existing tests pass with unchanged expectations and that the end states equal the reference
+- [x] 1.3 Let drawing, cameras, tracks and sound take the field from the running session, with the lengths in shaders as uniforms, and verify that the fixed views equal the reference
 
 ## 2. Large
 
-- [ ] 2.1 Add Large with its boost pads and respawn places, and verify with tests at both sizes that ball and cars never leave the arena, that pads are inside, mirrored and about as far apart as in Standard, and that kickoff distances are the same
-- [ ] 2.2 Build the shapes of another size at a start while keeping materials and goals, and verify with a test that many changes leave the number of shapes and shaders the same, and by measuring that play does not pause
-- [ ] 2.3 Add the setting, its row and its note, and verify with tests that it is saved, that an unknown value falls back to Standard, that it shows at once behind the main menu, that a paused session keeps its size, that restart, rematch and free play use the new one, and that all rows fit at 1280×720
-- [ ] 2.4 Keep training at Standard, and verify with tests that every shot is the same with Large chosen and that a match after training is Large again
-- [ ] 2.5 Verify with screenshots of all four arenas in Large that field, lines, walls, stands, goals, "Your car" and goal replays are complete, and update README, AGENTS.md, the changelog and the version
+- [x] 2.1 Add Large with its boost pads and respawn places, and verify with tests at both sizes that ball and cars never leave the arena, that pads are inside, mirrored and about as far apart as in Standard, and that kickoff distances are the same
+- [x] 2.2 Build the shapes of another size at a start while keeping materials and goals, and verify with a test that many changes leave the number of shapes and shaders the same, and by measuring that play does not pause
+- [x] 2.3 Add the setting, its row and its note, and verify with tests that it is saved, that an unknown value falls back to Standard, that it shows at once behind the main menu, that a paused session keeps its size, that restart, rematch and free play use the new one, and that all rows fit at 1280×720
+- [x] 2.4 Keep training at Standard, and verify with tests that every shot is the same with Large chosen and that a match after training is Large again
+- [x] 2.5 Verify with screenshots of all four arenas in Large that field, lines, walls, stands, goals, "Your car" and goal replays are complete, and update README, AGENTS.md, the changelog and the version
 
 ## 3. First verdict
 

@@ -44,7 +44,9 @@ These are the defaults. Choose **Controls** in the main menu or the pause menu t
 
 ## Arenas
 
-Choose **Arena** in the settings, also during a paused match: **Neon** (a stadium at night), **Daylight** (turf under a blue sky), **Dunes** (sand in the evening) or **Aurora** (snow under northern lights). Each has its own goals, which react to shots and put on a show when someone scores. Arenas only look and sound different: size, grip, boost pads and bots are the same.
+Choose **Arena** in the settings, also during a paused match: **Neon** (a stadium at night), **Daylight** (turf under a blue sky), **Dunes** (sand in the evening) or **Aurora** (snow under northern lights). Each has its own goals, which react to shots and put on a show when someone scores. Arenas only look and sound different: grip, boost pads and bots are the same.
+
+**Arena size** is a setting of its own and works with all of them: **Standard** (80 × 102 m) or **Large** (96 × 122 m, with more boost pads). Goals, ceiling and cars stay the same. A new size applies from the next match or free play, and training always uses Standard.
 
 ## Your car
 
@@ -71,7 +73,7 @@ Every push to `main` runs the tests, builds the game and publishes it to GitHub 
 
 | Folder | What it does |
 |---|---|
-| `src/sim` | The game itself: arena shape, ball, cars, contacts, match rules. All tuning numbers are in `constants.ts`. |
+| `src/sim` | The game itself: arena shape, ball, cars, contacts, match rules. All tuning numbers are in `constants.ts`, and the arena sizes with their boost pads in `sizes.ts`. |
 | `src/bots` | Computer players. They read the match state and return the same controls a person would. Difficulty levels are in `skill.ts`. |
 | `src/practice` | Rules of free play and training. The shots are plain numbers in `shots.ts`. |
 | `src/input` | Keyboard and gamepad, and which control does what. |

@@ -4,6 +4,7 @@ import { FIELDS, surface } from '../src/sim/arena';
 import { TICK_RATE } from '../src/sim/constants';
 import { dist, len } from '../src/sim/math';
 import { createMatch, stepMatch } from '../src/sim/match';
+import type { SizeId } from '../src/sim/sizes';
 import type { ControlInput, MatchState } from '../src/sim/types';
 import { input } from './helpers';
 
@@ -12,8 +13,9 @@ export const seats = (m: MatchState, blue: Difficulty, orange: Difficulty, human
 
 export interface Report { score: [number, number]; ticks: number; longestStuck: number; hits: number; aerials: number; demos: number }
 
-export function playMatch(teamSize: 1 | 2, seed: number, blue: Difficulty, orange: Difficulty, duration = 300): Report {
-  const m = createMatch({ teamSize, seed, duration });
+export function playMatch(teamSize: 1 | 2, seed: number, blue: Difficulty, orange: Difficulty, duration = 300, size: SizeId = 'standard'): Report {
+  const m = createMatch({ teamSize, seed, duration, size });
+  const field = FIELDS[size];
   const bots = new Bots(seats(m, blue, orange), seed);
   const inputs: ControlInput[] = m.cars.map(() => input());
   const s = surface();
@@ -32,7 +34,7 @@ export function playMatch(teamSize: 1 | 2, seed: number, blue: Difficulty, orang
       if (r.ticks % 10 === 0) {
         const p = c.pos;
         if (!Number.isFinite(p.x + p.y + p.z + c.rot.w + len(c.vel))) throw new Error(`car ${c.id} is invalid, seed ${seed}`);
-        if (FIELDS.standard.sample(p.x, p.y, p.z, s).d < -0.1) throw new Error(`car ${c.id} left the arena, seed ${seed}`);
+        if (field.sample(p.x, p.y, p.z, s).d < -0.1) throw new Error(`car ${c.id} left the arena, seed ${seed}`);
       }
       if (m.phase !== 'play' || c.demolished || dist(c.pos, anchor[c.id]) > 1.5) {
         still[c.id] = 0; anchor[c.id] = { ...c.pos };
@@ -42,7 +44,7 @@ export function playMatch(teamSize: 1 | 2, seed: number, blue: Difficulty, orang
       }
     }
     const b = m.ball.pos;
-    if (FIELDS.standard.sample(b.x, b.y, b.z, s).d < 0.2) throw new Error(`ball left the arena, seed ${seed}`);
+    if (field.sample(b.x, b.y, b.z, s).d < 0.2) throw new Error(`ball left the arena, seed ${seed}`);
   }
   if (m.phase !== 'over') throw new Error(`match did not finish, seed ${seed}`);
   return r;
