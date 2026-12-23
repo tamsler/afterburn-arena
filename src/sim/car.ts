@@ -146,10 +146,22 @@ function drive(c: CarState, input: ControlInput, boosting: boolean): void {
   addTo(c.vel, n, -stick * (1 - 0.75 * Math.max(0, n.y)) * DT);
 }
 
+/**
+ * Pitch asked for in the air. W is both the throttle and "nose down", so when it is still held from
+ * driving on the floor it only means throttle, until it is let go and pressed again.
+ */
+function airPitch(c: CarState, input: ControlInput): number {
+  const held = c.staleInput.pitch;
+  // Keys ease in, so a key pressed just before the jump is still growing. Only a falling value is a release.
+  if (input.pitch > held && input.pitch > -0.15) c.staleInput.pitch = 0;
+  return c.staleInput.pitch < 0 ? Math.max(0, input.pitch) : input.pitch;
+}
+
 function airControl(c: CarState, input: ControlInput): void {
+  const pitch = airPitch(c, input);
   const local = qInvRotate(c.rot, c.spin);
   // In local axes: nose up is -X, yaw right is -Y, roll right is +Z.
-  local.x += (-input.pitch * CAR.pitchAccel - local.x * CAR.pitchDamp * (1 - Math.abs(input.pitch))) * DT;
+  local.x += (-pitch * CAR.pitchAccel - local.x * CAR.pitchDamp * (1 - Math.abs(pitch))) * DT;
   local.y += (-input.yaw * CAR.yawAccel - local.y * CAR.yawDamp * (1 - Math.abs(input.yaw))) * DT;
   local.z += (input.roll * CAR.rollAccel - local.z * CAR.rollDamp) * DT;
   c.spin = qRotate(c.rot, local);
@@ -170,8 +182,10 @@ const dodgeProgress = (u: number): number => 1.25 * u - 0.25 * u ** 4;
 
 /** Turn through the dodge, correcting tilt on the way so that it ends level. */
 function dodging(c: CarState, input: ControlInput): void {
-  const u = 1 - c.dodge / CAR.dodgeTime;
-  const next = Math.min(1, u + DT / CAR.dodgeTime);
+  // A flip from just above the ground first rises a moment, so there is more than dodgeTime to go.
+  const done = (left: number): number => clamp(1 - left / CAR.dodgeTime, 0, 1);
+  const u = done(c.dodge);
+  const next = done(c.dodge - DT);
   // Holding the stick against a flip cancels its pitch, as a way to stop it early.
   const cancel = clamp(input.pitch * Math.sign(c.dodgePitch), 0, 1) * Math.abs(c.dodgePitch);
   const step = c.dodgeTurn * (dodgeProgress(next) - dodgeProgress(u)) * (1 - cancel);
@@ -260,8 +274,11 @@ function startDodge(c: CarState, fwdAmount: number, rightAmount: number, events:
   c.dodgeLeft = c.dodgeTurn;
   c.settling = false;
   // Too low to turn over: hop just enough to clear the ground.
-  const low = CAR.dodgeClearance - sampleArena(c.pos.x, c.pos.y, c.pos.z, s).d;
+  const height = sampleArena(c.pos.x, c.pos.y, c.pos.z, s).d;
+  const low = CAR.dodgeClearance - height;
   if (low > 0) c.vel.y = Math.max(c.vel.y, CAR.dodgeHop * Math.min(1, low * 2));
+  // The turn starts fast, so right above the ground a corner would hit it before the hop has lifted the car.
+  c.dodge += Math.max(0, CAR.dodgeTurnHeight - height) / CAR.dodgeHop;
   events.push({ type: 'dodge', car: c.id, pos: clone(c.pos) });
 }
 
@@ -350,6 +367,9 @@ export function updateCar(c: CarState, input: ControlInput, events: SimEvent[]):
     }
     c.dodge = 0;
     c.recover = 0;
+    // Only a push as strong as the W key counts. A stick that is slightly forward keeps its say in the air.
+    const driving = c.groundNormal.y > 0.7 && input.throttle > 0 && input.pitch < -CAR.dodgeDeadzone;
+    c.staleInput = { pitch: driving ? input.pitch : 0, yaw: 0, roll: 0 };
   } else {
     c.airTime += DT;
   }

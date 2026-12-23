@@ -9,7 +9,7 @@ Use pnpm, not npm or yarn.
 - `pnpm typecheck`: fastest check.
 - `pnpm test`: simulation, bots, input, replays and sound decisions, including full bot matches. About 15 seconds.
 - `pnpm test:browser`: builds the game and tests it in Chrome, which must be installed. Only one run at a time, because it uses fixed ports.
-- `BROWSERS=all pnpm test:browser`: also measures the sounds in Firefox and WebKit. Run it after changing `src/audio`.
+- `BROWSERS=all pnpm test:browser`: runs the same tests in Firefox and WebKit too. Run it before publishing a change to drawing, sound, input or menus.
 
 ## Rules the code depends on
 

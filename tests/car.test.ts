@@ -193,7 +193,9 @@ describe('jumps and dodges', () => {
 
   it.each(Object.entries(flips))('lands a %s flip flat on its wheels at any speed and timing', (_n, keys) => {
     let flipped = 0;
-    for (const speed of [0, 8, 14, 22]) for (const hold of [0.05, 0.2]) for (const gap of [0.05, 0.2, 0.4, 0.6, 0.65, 0.8, 1]) for (const keep of [true, false]) {
+    for (const speed of [0, 8, 14, 22]) for (const hold of [0.05, 0.2]) for (const gap of [0.05, 0.2, 0.4, 0.6, 0.65, 0.8, 1, 1.05, 1.1]) for (const keep of [true, false]) {
+      // Rolling all the way down, the car touches the floor before a flip this late.
+      if (gap > 1 && 'roll' in keys) continue;
       const m = onFloor(0, -22);
       m.ball.active = false;
       m.cars[0].boost = 100;
@@ -215,6 +217,57 @@ describe('jumps and dodges', () => {
     }
     // Some late presses come after the car has landed and are plain jumps.
     expect(flipped).toBeGreaterThan(60);
+  });
+
+  it('stays level in a jump with W still held from driving', () => {
+    // A key eases in, so one pressed just before the jump is still growing as the car leaves the floor.
+    for (const speed of [0, 8, 14, 22]) for (const hold of [0.05, 0.2]) for (const from of [0, -0.05, -1]) {
+      const m = onFloor(0, -30);
+      const c = m.cars[0];
+      m.ball.active = false;
+      c.vel = v3(0, 0, speed);
+      const w = (t: number) => ({ throttle: 1, pitch: -Math.min(1, 0.5 + (t - from) * 6) });
+      if (from < 0) run(m, 0.05, (t) => w(t - 0.05));
+      let left = false;
+      let landed = false;
+      const label = `speed ${speed}, hold ${hold}, W since ${from}`;
+      run(m, 2.5, (t) => ({ ...(t >= from ? w(t) : {}), jump: t < hold }), () => {
+        left ||= !c.grounded;
+        expect(upOf(c).y, label).toBeGreaterThan(0.99);
+        expect(c.bodyContact, label).toBe(0);
+        landed = left && c.grounded;
+        return landed;
+      });
+      expect(landed, label).toBe(true);
+    }
+  });
+
+  it('tips the nose down once W is let go and pressed again, or first pressed in the air', () => {
+    const nose = (w: (t: number) => boolean) => {
+      const m = onFloor();
+      run(m, 0.1, { throttle: 1, pitch: w(-1) ? -1 : 0 });
+      run(m, 0.7, (t) => ({ jump: t < 0.2, throttle: 1, pitch: w(t) ? -1 : 0 }));
+      return forwardOf(m.cars[0]).y;
+    };
+    expect(nose(() => true)).toBeGreaterThan(-0.05);
+    expect(nose((t) => t < 0.3 || t > 0.35)).toBeLessThan(-0.3);
+    expect(nose((t) => t > 0.3)).toBeLessThan(-0.3);
+  });
+
+  it('obeys a stick that was only slightly forward, or forward without throttle, at takeoff', () => {
+    for (const floor of [{ throttle: 1, pitch: -0.2 }, { throttle: 1, pitch: -0.4 }, { throttle: 0, pitch: -1 }]) {
+      const m = onFloor();
+      run(m, 0.1, floor);
+      run(m, 0.7, (t) => ({ ...floor, jump: t < 0.2, pitch: t < 0.2 ? floor.pitch : -1 }));
+      expect(forwardOf(m.cars[0]).y, JSON.stringify(floor)).toBeLessThan(-0.3);
+    }
+  });
+
+  it('raises the nose at once with S held from the floor', () => {
+    const m = onFloor();
+    run(m, 0.1, { throttle: -1, pitch: 1 });
+    run(m, 0.5, (t) => ({ jump: t < 0.2, throttle: -1, pitch: 1 }));
+    expect(forwardOf(m.cars[0]).y).toBeGreaterThan(0.3);
   });
 
   it('gets back onto its wheels after flips along and into walls', () => {

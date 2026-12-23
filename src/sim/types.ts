@@ -66,7 +66,7 @@ export interface CarState {
   dodgeEnd: Quat;
   /** After a dodge the car holds itself level until it lands or the player takes over. */
   settling: boolean;
-  /** Pitch and roll still held from the dodge. They count again once released. */
+  /** Keys still held from a dodge, or W held from driving on the floor. They count again once released. */
   staleInput: { pitch: number; yaw: number; roll: number };
   recover: number;
   recoverAxis: Vec3;

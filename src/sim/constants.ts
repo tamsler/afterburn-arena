@@ -87,7 +87,9 @@ export const CAR = {
   dodgeFlatRate: 7,
   /** A flip needs this much height to turn without touching the ground. Low ones get a hop. */
   dodgeClearance: 1.05,
-  dodgeHop: 2.6,
+  dodgeHop: 3.4,
+  /** Lowest height at which a flip starts to turn. Below it, the hop comes first. */
+  dodgeTurnHeight: 0.7,
   dodgeHoverRate: 30,
   /** Fastest turn during a dodge. */
   dodgeMaxSpin: 16,

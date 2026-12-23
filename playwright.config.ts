@@ -10,7 +10,7 @@ export default defineConfig({
     baseURL: 'http://localhost:4199',
     viewport: { width: 1280, height: 720 },
   },
-  // `BROWSERS=all` also measures the sounds in Firefox and WebKit, once Playwright has installed them.
+  // `BROWSERS=all` also runs everything in Firefox and WebKit, once Playwright has installed them.
   projects: [
     {
       name: 'chrome',
@@ -20,7 +20,7 @@ export default defineConfig({
       },
     },
     ...(process.env.BROWSERS === 'all' ? (['firefox', 'webkit'] as const).map((browserName) => ({
-      name: browserName, testMatch: 'sounds.spec.ts', use: { browserName },
+      name: browserName, use: { browserName },
     })) : []),
   ],
   webServer: [
