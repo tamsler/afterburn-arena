@@ -26,6 +26,10 @@ The show after a goal SHALL be heard in step with what is seen, and SHALL differ
 - **WHEN** the fires of a goal shoot up during its show
 - **THEN** each burst is heard at the moment it is seen
 
+#### Scenario: Slow motion of a live goal
+- **WHEN** the game slows down for a moment as a goal goes in
+- **THEN** the sounds of the show begin in step with the picture, but keep their pitch and length, so that they fit the horn
+
 #### Scenario: Goal replay
 - **WHEN** a goal is replayed in slow motion
 - **THEN** the sounds of its show come later and lower, still in step with the picture
@@ -35,7 +39,7 @@ The show after a goal SHALL be heard in step with what is seen, and SHALL differ
 - **THEN** what was still to come is heard after the pause, and not during it
 
 #### Scenario: Show cut short
-- **WHEN** a kickoff, a new training shot or a skipped replay ends a show
+- **WHEN** a kickoff, a new training shot, a skipped replay or a change of arena ends a show
 - **THEN** none of its sounds begin afterwards
 
 #### Scenario: Seen from far away

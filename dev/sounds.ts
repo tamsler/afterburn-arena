@@ -91,10 +91,10 @@ const lab = {
     voice.stop();
   }, 0.7),
   /** The show after a goal by itself, or what is heard with it, in a part of the time. */
-  show: (arena: ArenaId, what: 'show' | 'goal', from: number, to: number) => measure(to, (ctx, noise, random) => {
+  show: (arena: ArenaId, what: 'show' | 'goal' | 'explosion' | 'horn', from: number, to: number) => measure(to, (ctx, noise, random) => {
     const plan = planned(ctx);
     const play = (name: SoundName, strength: number, pitch = 1) => playSound(name, { ctx: plan.ctx, out: ctx.destination, noise, random, strength, pitch, length: 1 });
-    if (what === 'goal') { play('explosion', 1); play('horn', 1); return; }
+    if (what !== 'show') { for (const name of what === 'goal' ? ['explosion', 'horn'] as const : [what]) play(name, 1); return; }
     const show = new Show();
     show.start(arena);
     for (let t = 0; t < 3.2; t += 1 / 60) { plan.at(t); for (const s of show.advance(1 / 60)) play(s.name, s.strength, s.pitch); }

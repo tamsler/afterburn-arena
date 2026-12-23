@@ -44,7 +44,8 @@ class Builder {
     const to = from + time * this.s.length;
     const node = gain(this.s.ctx, this.s.out, 0);
     node.gain.setValueAtTime(0, from);
-    node.gain.linearRampToValueAtTime(level, from + attack);
+    // A slow swell stretches with the sound. A hard start stays hard.
+    node.gain.linearRampToValueAtTime(level, from + (attack > 0.1 ? attack * this.s.length : attack));
     // The fade cannot aim at zero, not even for a part that is left out.
     node.gain.exponentialRampToValueAtTime(Math.max(level * 0.001, 1e-6), to);
     node.gain.linearRampToValueAtTime(0, to + 0.005);

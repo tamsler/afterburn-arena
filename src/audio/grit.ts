@@ -1,7 +1,7 @@
 import type { Ground } from '../arenas';
 import type { Noises } from './mixer';
 
-/** What a ground sounds like. Every number about the sound of turf, sand and snow is here. */
+/** What a ground sounds like. The grains themselves are made in `mixer.ts`. */
 export interface Grit {
   /** What breaks under a tire, and what patters against the car or falls after an explosion. */
   grains: keyof Noises;

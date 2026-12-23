@@ -196,9 +196,10 @@ export class Sound {
     // What is seen of a show ends when a replay begins, so what is heard of it does too.
     if (inMenu || show !== this.lastShow) this.after.stop();
     for (const { name, strength, pitch } of this.after.advance(dt * rate)) {
-      // Like the explosion it is heard everywhere, but from the side where the goal is.
+      // Like the explosion it is heard everywhere, but from the side where the goal is. The short slow motion
+      // of a live goal does not bend it, so that its tones fit the horn. In a replay it is slowed like the rest.
       const { pan } = place({ x: 0, y: 4, z: this.end * ARENA.halfLength }, ear);
-      this.shoot({ name, strength, pitch, pos: null, car: null }, { gain: 1, pan }, rate, chain.arena);
+      this.shoot({ name, strength, pitch, pos: null, car: null }, { gain: 1, pan }, show === 'live' ? 1 : rate, chain.arena);
     }
     chain.arenaGate.to(inMenu ? 0 : 1, 0.04);
     chain.crowdGate.to(inMenu || practice ? 0.5 : 1, 0.15);

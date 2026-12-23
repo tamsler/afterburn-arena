@@ -199,7 +199,9 @@ test('plays the show of the Dunes goal in step with the picture, through a pause
   expect(await names()).toEqual(['climb']);
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => (window as unknown as { seen: { name: string }[] }).seen.filter((s) => s.name === 'fire').length === 2, undefined, { timeout: 5000 });
-  const [, first, second] = await seen();
+  const [climb, first, second] = await seen();
+  // The slow motion of a live goal bends neither the show nor the horn.
+  expect(climb.rate).toBe(1);
   expect(Math.abs(first.age - 11.26 / 13)).toBeLessThan(0.06);
   expect(Math.abs(second.age - first.age - 0.8)).toBeLessThan(0.06);
 
@@ -212,6 +214,38 @@ test('plays the show of the Dunes goal in step with the picture, through a pause
   await clear();
   await page.waitForTimeout(1500);
   expect(await names()).toEqual([]);
+});
+
+test('drops the rest of a show at a change of arena, a new shot and a kickoff', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('afterburn-arena:settings', JSON.stringify({ arena: 'dunes' })));
+  await start(page);
+  await running(page);
+  await alone(page);
+  await until(page, 'play');
+  const left = () => page.evaluate(() => (window.game.sound as unknown as { after: { left: unknown[] } }).after.left.length);
+  const drawn = () => page.evaluate(() => Math.min(...(window.game as unknown as { world: { arena: { goals: { reactions: { uniforms: { uAge: { value: number[] } } } } } } }).world.arena.goals.reactions.uniforms.uAge.value) < 50);
+  /** Report a goal without scoring one, or anything else that happens in a match. */
+  const tell = (e: object) => page.evaluate((e) => (window.game as unknown as { react(e: object): void }).react(e), e);
+  const goal = { type: 'goal', pos: { x: 0, y: 1, z: 52 }, info: { team: 0, scorer: 0, ownGoal: false, speed: 20 } };
+
+  for (const end of ['kickoff', 'reset']) {
+    await tell(goal);
+    expect(await left(), end).toBeGreaterThan(0);
+    expect(await drawn(), end).toBe(true);
+    await tell({ type: end });
+    expect(await left(), end).toBe(0);
+    expect(await drawn(), end).toBe(false);
+  }
+  await tell(goal);
+  await page.keyboard.press('Escape');
+  await page.locator('button', { hasText: 'Settings' }).click();
+  await page.locator('[data-key=arena] [data-step="1"]').click();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !window.game.paused);
+  await page.waitForTimeout(100);
+  expect(await left()).toBe(0);
+  expect(await drawn()).toBe(false);
 });
 
 test('gives the cars new voices when the ground changes, and only then', async ({ page }) => {
@@ -230,11 +264,19 @@ test('gives the cars new voices when the ground changes, and only then', async (
     await page.waitForFunction(() => !window.game.paused);
     await page.waitForTimeout(300);
   };
+  const cars = await page.evaluate(() => window.game.match.cars.length);
   await mark();
   await change(1); // Daylight has turf like Neon.
-  expect(await kept()).toEqual([true, true, true, true].slice(0, (await kept()).length));
+  expect(await kept()).toEqual(Array(cars).fill(true));
+  // Every running sound of the old voices has to end, or they would pile up.
+  await page.evaluate(() => {
+    const running = (window.game.sound as unknown as { cars: { sources: AudioScheduledSourceNode[] }[] }).cars.flatMap((c) => c.sources);
+    Object.assign(window, { ended: 0, running: running.length });
+    for (const s of running) s.addEventListener('ended', () => { (window as unknown as { ended: number }).ended++; });
+  });
   await change(1); // Dunes
-  expect(await kept()).not.toContain(true);
+  expect(await kept()).toEqual(Array(cars).fill(false));
+  await page.waitForFunction(() => { const w = window as unknown as { ended: number; running: number }; return w.running > 0 && w.ended === w.running; }, undefined, { timeout: 3000 });
   await page.keyboard.down('KeyW');
   await page.waitForTimeout(400);
   expect(await level(page, 'arenaOut')).toBeGreaterThan(0.005);

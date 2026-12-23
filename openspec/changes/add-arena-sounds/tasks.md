@@ -20,7 +20,7 @@
 ## 3. Checks
 
 - [x] 3.1 Verify that every new sound is audible, ends, and stays below the explosion and the horn, and that nothing distorts when all of them are heard with everything else
-- [ ] 3.2 Verify that starting sound causes no noticeable pause, and compare frame time with the published version
+- [x] 3.2 Verify that starting sound causes no noticeable pause, and compare frame time with the published version
 - [ ] 3.3 Run all unit tests, and all browser tests in Chrome, Firefox and WebKit
 - [ ] 3.4 Have a different model review the changes against the spec, and verify each finding is fixed or explained
 - [x] 3.5 Update the README, AGENTS.md, the changelog and the version to 1.5.0

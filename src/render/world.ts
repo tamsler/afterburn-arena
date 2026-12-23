@@ -130,6 +130,8 @@ export class World {
     this.theme = this.light(id);
     this.bloom.threshold = this.theme.bloomFrom;
     this.lens.uniforms.uVignette.value = this.theme.vignette;
+    // A show that is under way ends, since the other goal has another one.
+    this.arena.goals.calm();
     this.arena.goals.show(id);
     this.effects?.sweep();
   }

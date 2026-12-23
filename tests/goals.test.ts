@@ -148,7 +148,12 @@ describe('shape of the goals', () => {
   });
 
   it('burns its fires above the pylons', () => {
-    for (const [x, y] of FIRES) expect(Math.max(...points(SOLID['sun gate'], 1).filter((p) => Math.abs(p[0] - x) < 0.8).map((p) => p[1]))).toBeCloseTo(y, 0);
+    for (const [x, y] of FIRES) {
+      // The rim of the bowl stands a little above the root of the flame.
+      const rim = Math.max(...points(SOLID['sun gate'], 1).filter((p) => Math.abs(p[0] - x) < 0.8).map((p) => p[1]));
+      expect(rim - y).toBeGreaterThan(0.05);
+      expect(rim - y).toBeLessThan(0.3);
+    }
   });
 });
 

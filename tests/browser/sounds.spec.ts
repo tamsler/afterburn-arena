@@ -169,16 +169,17 @@ test('the show after a goal is heard in every arena, below the explosion and the
   const parts = { neon: [[0.05, 0.4], [0.55, 0.9], [1.1, 1.4]], daylight: [[0.05, 0.25], [0.3, 0.5], [1.2, 1.35]], dunes: [[0.4, 0.8], [0.9, 1.3], [1.7, 2.1]], aurora: [[0.05, 0.2], [0.5, 0.8], [1.1, 1.4]] } as const;
   const all = await page.evaluate(async (parts) => {
     const { show } = window.lab;
-    const goal = await show('neon', 'goal', 0, 3.2);
-    return { goal, shows: await Promise.all((Object.keys(parts) as (keyof typeof parts)[]).map(async (arena) => ({
+    const [goal, explosion, horn] = await Promise.all((['goal', 'explosion', 'horn'] as const).map((what) => show('neon', what, 0, 3.2)));
+    return { goal, explosion, horn, shows: await Promise.all((Object.keys(parts) as (keyof typeof parts)[]).map(async (arena) => ({
       arena, whole: await show(arena, 'show', 0, 3.2), after: await show(arena, 'show', 3.2, 3.8),
       heard: await Promise.all(parts[arena].map(([from, to]) => show(arena, 'show', from, to))),
     }))) };
   }, parts);
   for (const { arena, whole, after, heard } of all.shows) {
     expect(whole.valid, arena).toBe(true);
-    expect(whole.peak, arena).toBeLessThan(all.goal.peak * 0.6);
-    expect(whole.rms, arena).toBeLessThan(all.goal.rms * 0.5);
+    expect(whole.peak, arena).toBeLessThan(all.explosion.peak * 0.6);
+    expect(whole.rms, arena).toBeLessThan(all.explosion.rms * 0.6);
+    expect(whole.rms, arena).toBeLessThan(all.horn.rms * 0.8);
     for (const part of heard) expect(part.rms, arena).toBeGreaterThan(all.goal.rms * 0.12);
     expect(after.rms, arena).toBeLessThan(0.001);
   }
