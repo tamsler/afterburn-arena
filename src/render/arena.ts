@@ -101,15 +101,21 @@ export class ArenaView {
         uniform vec3 uGlowColor[${MAX_GLOWS}];
         uniform vec4 uShade[5];
         uniform vec3 uGroundA; uniform vec3 uGroundB; uniform vec3 uLine;
-        uniform float uGroundTeam; uniform float uSeam; uniform float uPool; uniform float uLineTeam;
+        uniform float uGroundTeam; uniform float uRipple; uniform float uSeam; uniform float uPool; uniform float uLineTeam;
         void main() {
           vec2 p = vPos.xz;
           vec3 team = teamAt(p.y);
           float dist = length(vView);
           float far = 1.0 - smoothstep(25.0, 95.0, dist);
 
-          // Turf in mown bands, with fine texture close to the camera.
+          // Mown bands or ripples, with fine texture close to the camera.
           float band = step(0.5, fract(p.y / 12.75 + 0.25));
+          if (uRipple > 0.0) {
+            float drift = noise(p * 0.09) * 9.0 + noise(p * 0.4) * 2.2;
+            float crest = 1.0 - abs(sin((p.y + p.x * 0.35) * 2.6 + drift));
+            float fine = (crest * crest - 0.35) * (1.0 - smoothstep(12.0, 42.0, dist));
+            band = mix(band, clamp(0.5 + 0.36 * sin(p.y * 0.42 + p.x * 0.17 + drift * 0.7) + 0.5 * fine, 0.0, 1.0), uRipple);
+          }
           float grain = noise(p * 26.0) * 0.6 + noise(p * 60.0) * 0.4;
           vec3 c = mix(uGroundA, uGroundB, band);
           c *= 0.72 + 0.56 * grain * far + 0.28 * (1.0 - far);
@@ -130,7 +136,8 @@ export class ArenaView {
           m += line(area, 0.08) * step(abs(p.y), ${L.toFixed(1)});
           m += line(max(box.x - 11.5, box.y - 6.0), 0.06) * step(abs(p.y), ${L.toFixed(1)});
           vec3 lineColor = mix(uLine, team * 1.6, smoothstep(2.0, 12.0, abs(p.y)) * uLineTeam);
-          c = shine(c, lineColor * clamp(m, 0.0, 1.0) * 0.95);
+          m = clamp(m, 0.0, 1.0) * 0.95;
+          c = c * (1.0 - uCover * m) + lineColor * m;
           float goalLine = line(abs(p.y) - ${L.toFixed(1)}, 0.12) * step(abs(p.x), ${GW.toFixed(1)});
           c = shine(c, team * goalLine * 2.6);
 
@@ -515,7 +522,7 @@ export class ArenaView {
       side: THREE.BackSide,
       fragment: /* glsl */ `
         uniform vec3 uSkyLow; uniform vec3 uSkyHigh; uniform float uSkyCurve;
-        uniform float uStars; uniform float uVeil; uniform float uClouds; uniform float uSun;
+        uniform float uStars; uniform float uVeil; uniform float uClouds; uniform float uNorthernLights; uniform float uSun;
         void main() {
           vec3 d = normalize(vPos);
           float h = clamp(d.y, 0.0, 1.0);
@@ -527,6 +534,19 @@ export class ArenaView {
           float star = (1.0 - smoothstep(0.75, 0.93, h)) * step(0.9965, hash(floor(s))) * smoothstep(0.5, 0.1, length(fract(s) - 0.5));
           c += uStars * star * (0.5 + 0.5 * sin(uTime * 2.0 + hash(floor(s)) * 100.0)) * 0.9;
           if (uSun > 0.0) c += vec3(0.30, 0.26, 0.18) * uSun * pow(max(0.0, dot(d, normalize(vec3(-30.0, 40.0, -40.0)))), 24.0);
+          if (uNorthernLights > 0.0) {
+            // Two curtains of rays that wander slowly. Going round on a circle leaves no seam in the noise.
+            vec2 way = normalize(d.xz + 1e-4);
+            for (int i = 0; i < 2; i++) {
+              float k = float(i);
+              float foot = 0.30 + 0.20 * k + 0.30 * noise(way * (1.6 + k) + vec2(uTime * 0.012, k * 9.0));
+              float up = (h - foot) / (0.34 - 0.08 * k);
+              float ray = noise(way * 22.0 + noise(way * 5.0 + uTime * 0.03) * 3.0) * 0.6 + noise(way * 60.0 + uTime * 0.05) * 0.4;
+              float patchy = smoothstep(0.25, 0.7, noise(way * 2.3 + vec2(k * 5.0, uTime * 0.02)));
+              float lit = smoothstep(-0.10, 0.10, up) * exp(-max(up, 0.0) * 2.2) * (0.30 + 0.70 * ray) * patchy;
+              c += uNorthernLights * lit * mix(vec3(0.05, 0.62, 0.30), vec3(0.32, 0.12, 0.62), smoothstep(0.1, 1.1, up)) * (0.75 - 0.25 * k);
+            }
+          }
           if (uClouds > 0.0) {
             // A flat layer high above, drifting slowly.
             vec2 q = d.xz / (h + 0.22) * 1.5 + vec2(uTime * 0.006, uTime * 0.003);

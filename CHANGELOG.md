@@ -2,6 +2,17 @@
 
 Each version has its own section, newest first. The numbers are explained in [AGENTS.md](AGENTS.md).
 
+## 1.3.0
+
+Three new arenas. Choose one in the settings, even in the middle of a match.
+
+- **Daylight:** green turf, a blue sky with drifting clouds, and bright stands.
+- **Dunes:** pale sand under a violet evening sky.
+- **Aurora:** packed snow under northern lights.
+- Tires throw up whatever is on the ground: soil, sand or snow.
+- All arenas have the same size, grip and boost pads. Neon is still there and looks as before.
+- Small text on the screen is easier to read over bright scenes.
+
 ## 1.2.0
 
 You can now hear the ground.

@@ -142,13 +142,14 @@ export class Ribbon {
     for (let i = 0; i < max - 1; i++) index.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 2, i * 2 + 1, i * 2 + 3);
     g.setIndex(index);
     this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
-      uniforms: { uColor: { value: color }, uCover: theme.uCover }, ...GLOWING, side: THREE.DoubleSide,
+      uniforms: { uColor: { value: color }, uCover: theme.uCover, uTrail: theme.uTrail }, ...GLOWING, side: THREE.DoubleSide,
       vertexShader: 'attribute vec2 aFade; varying vec2 vFade; void main() { vFade = aFade; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `${GLOW} uniform vec3 uColor; varying vec2 vFade;
+      fragmentShader: `${GLOW} uniform vec3 uColor; uniform float uTrail; varying vec2 vFade;
         void main() {
           float edge = clamp(1.0 - abs(vFade.y), 0.0, 1.0);
           float glow = edge * edge + 1.4 * pow(edge, 8.0);
-          gl_FragColor = glowing(mix(uColor, vec3(1.0), 0.35 * pow(edge, 6.0)) * glow * max(vFade.x, 0.0) * 0.55);
+          vec3 c = mix(uColor, vec3(1.0), 0.35 * pow(edge, 6.0)) * glow * max(vFade.x, 0.0) * 0.55;
+          gl_FragColor = vec4(c, min(0.92 * uCover, covering(c) * uTrail));
         }`,
     }));
     this.mesh.frustumCulled = false;

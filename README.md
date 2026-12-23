@@ -42,6 +42,10 @@ These are the defaults. Choose **Controls** in the main menu or the pause menu t
 - **Free play:** you and the ball, with no clock or score. Boost is unlimited unless you change it in the pause menu.
 - **Training:** three packs of 8 shots. A shot starts when you move, and repeats until you make it or skip it. Only shots made on the first try count toward the result.
 
+## Arenas
+
+Choose **Arena** in the settings, also during a paused match: **Neon** (a stadium at night), **Daylight** (turf under a blue sky), **Dunes** (sand in the evening) or **Aurora** (snow under northern lights). Arenas only look different: size, grip, boost pads and bots are the same.
+
 ## Your car
 
 Choose **Your car** in the main menu to pick a body, paint, accent color, boost trail and goal explosion, with a live preview. The look is saved in your browser and only changes appearance: every car drives the same.

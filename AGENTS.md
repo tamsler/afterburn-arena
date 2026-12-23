@@ -17,7 +17,7 @@ Use pnpm, not npm or yarn.
 - The simulation runs in fixed steps of 1/120 second. Drawing blends the last two steps, so anything moved by hand must set both `prev` and `next` in `src/game.ts`.
 - The simulation reports what happened as `SimEvent`s. Effects, sound, camera and messages react to those events. Do not call them from the simulation.
 - Units are meters, seconds and radians. Y is up. Blue attacks +Z, and when looking along +Z, right is -X.
-- Physics numbers belong in `src/sim/constants.ts`, bot levels in `src/bots/skill.ts`, training shots in `src/practice/shots.ts`, car colors in `src/looks.ts`, and loudness in the level tables in `src/audio`.
+- Physics numbers belong in `src/sim/constants.ts`, bot levels in `src/bots/skill.ts`, training shots in `src/practice/shots.ts`, car colors in `src/looks.ts`, the look of each arena in `src/render/theme.ts` (its name in `src/arenas.ts`), and loudness in the level tables in `src/audio`.
 - A new setting goes in `Settings`, `CHOICES` and `DEFAULTS` in `src/settings.ts`. Saving and checking then work without further code.
 - A new control needs a key and a gamepad button in `ACTIONS` in `src/input/bindings.ts`, and a row in the README. The Controls screen, saving and prompts then work without further code. Ask `Bindings` for the name of a control, because players can change it.
 

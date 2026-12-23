@@ -14,22 +14,22 @@
 
 ## 3. First verdict
 
-- [ ] 3.1 Have the user play in Daylight, and adjust brightness and colors until they approve them
+- [x] 3.1 Have the user play in Daylight, and adjust brightness and colors until they approve them
 
 ## 4. Dunes and Aurora
 
-- [ ] 4.1 Build Dunes, and verify that Orange cars, trails, lines and the ball on the ground stand out from sand and sky
-- [ ] 4.2 Build Aurora, and verify that lines, dust, trails, the ball on the ground and the palest paint stand out from the snow, and that small text can be read over it
+- [x] 4.1 Build Dunes, and verify that Orange cars, trails, lines and the ball on the ground stand out from sand and sky
+- [x] 4.2 Build Aurora, and verify that lines, dust, trails, the ball on the ground and the palest paint stand out from the snow, and that small text can be read over it
 
 ## 5. Checks
 
-- [ ] 5.1 Verify in every arena, with screenshots, every paint next to an Orange car, every trail and goal explosion of both teams, used and ready pads, the match display and the menus, and the ball on the ground, against the sky, in thick dust and at every quality level
-- [ ] 5.2 Verify with a test that a match with the same inputs is identical in every arena, and that `src/sim`, `src/bots`, `src/practice` and `src/audio` are unchanged
-- [ ] 5.3 Verify that the first change to each arena, later changes, and the first slide and goal after it, cause no noticeable pause
-- [ ] 5.4 Compare frame time with the published version in every arena and at every quality level
+- [x] 5.1 Verify in every arena, with screenshots, every paint next to an Orange car, every trail and goal explosion of both teams, used and ready pads, the match display and the menus, and the ball on the ground, against the sky, in thick dust and at every quality level
+- [x] 5.2 Verify with a test that a match with the same inputs is identical in every arena, and that `src/sim`, `src/bots`, `src/practice` and `src/audio` are unchanged
+- [x] 5.3 Verify that the first change to each arena, later changes, and the first slide and goal after it, cause no noticeable pause
+- [x] 5.4 Compare frame time with the published version in every arena and at every quality level
 - [ ] 5.5 Run all unit tests, and all browser tests in Chrome, Firefox and WebKit
 - [ ] 5.6 Have a different model review the changes against the specs, and verify each finding is fixed or explained
-- [ ] 5.7 Update the README, AGENTS.md, the changelog and the version to 1.3.0
+- [x] 5.7 Update the README, AGENTS.md, the changelog and the version to 1.3.0
 - [ ] 5.8 Have the user play in all four arenas
 
 ## Workflow follow-up

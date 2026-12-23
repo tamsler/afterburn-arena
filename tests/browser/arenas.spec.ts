@@ -67,6 +67,56 @@ test('a paused match goes on where it was in another arena', async ({ page }) =>
   expect((await look(page)).cover).toBe(1);
 });
 
+test('every arena looks different, and none builds anything new', async ({ page }) => {
+  await page.goto('/?debug');
+  await page.waitForFunction(() => window.game?.mode === 'menu');
+  await page.waitForTimeout(500);
+  await page.locator('#menu button', { hasText: 'Settings' }).click();
+  const seen = [await look(page)];
+  for (const name of ['Daylight', 'Dunes', 'Aurora']) {
+    await pick(page);
+    await expect(page.locator('[data-key=arena] output')).toHaveText(name);
+    await page.waitForTimeout(150);
+    seen.push(await look(page));
+  }
+  for (const part of ['green', 'room'] as const) expect(new Set(seen.map((s) => s[part])).size, part).toBe(4);
+  expect(new Set(seen.map((s) => s.programs)).size).toBe(1);
+});
+
+test('the same match goes the same way in every arena', async ({ page }) => {
+  await start(page);
+  await page.keyboard.down('KeyW');
+  await page.keyboard.down('KeyJ');
+  const ends = await page.evaluate(() => {
+    const game = window.game as unknown as { update(dt: number): void; start(): void; settings: { arena: string }; world: { setArena(id: string): void }; match: typeof window.game.match };
+    const update = game.update.bind(game);
+    // From here on time passes only in this test, in equal steps.
+    game.update = () => {};
+    const random = Math.random;
+    const out: Record<string, string> = {};
+    for (const arena of ['neon', 'daylight', 'dunes', 'aurora']) {
+      let s = 7;
+      Math.random = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+      game.settings.arena = arena;
+      game.world.setArena(arena);
+      game.start();
+      game.match.timer = 0.01;
+      const from = game.match.cars.map((c) => ({ ...c.pos }));
+      const far = from.map(() => 0);
+      for (let i = 0; i < 240; i++) {
+        update(1 / 60);
+        game.match.cars.forEach((c, n) => { far[n] = Math.max(far[n], Math.hypot(c.pos.x - from[n].x, c.pos.z - from[n].z)); });
+      }
+      const { ball, cars, score, clock, pads } = game.match;
+      if (Math.min(...far) < 5) throw new Error('A car did not move');
+      out[arena] = JSON.stringify({ ball, cars, score, clock, pads });
+    }
+    Math.random = random;
+    return out;
+  });
+  for (const arena of ['daylight', 'dunes', 'aurora']) expect(ends[arena], arena).toBe(ends.neon);
+});
+
 test('all settings fit into a small window', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto('/?debug');
