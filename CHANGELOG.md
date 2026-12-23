@@ -8,6 +8,7 @@ Play in a larger arena.
 
 - **Arena size** in the settings: **Standard**, as before, or **Large**, which is 20% longer and wider and has more boost pads. It works with every arena and suits 2v2 best.
 - The size applies to matches and free play from the next start. Training always uses the Standard size, so its shots and your best results stay the same.
+- The show after a goal no longer goes on behind the menu when you quit a match.
 
 ## 1.5.0
 

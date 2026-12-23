@@ -55,6 +55,23 @@ test('a goal reacts to a shot, puts on its show, repeats it in the replay, and i
   expect((await goal(page)).near).toBe(0);
 });
 
+test('quitting in the middle of a show ends it, though the scene behind the menu has more cars', async ({ page }) => {
+  await start(page);
+  await alone(page);
+  await until(page, 'play');
+  await page.evaluate(() => {
+    const m = window.game.match;
+    Object.assign(m.ball.pos, { x: 0, y: 1, z: 48 });
+    m.ball.vel = { x: 0, y: 0, z: 25 };
+  });
+  await until(page, 'goal');
+  await expect.poll(async () => (await goal(page)).age).toBeLessThan(2);
+  await page.keyboard.press('Escape');
+  await page.locator('#menu button', { hasText: 'Quit to menu' }).click();
+  await page.waitForTimeout(100);
+  expect((await goal(page)).age).toBeGreaterThan(OVER);
+});
+
 test('trying a goal explosion on the "Your car" screen starts the show, and leaving ends it', async ({ page }) => {
   await inDunes(page);
   await page.goto('/?debug');

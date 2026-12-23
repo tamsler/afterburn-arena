@@ -210,8 +210,8 @@ export class World {
   /** Show a car for each seat. A rematch keeps the cars it has, so that nothing is rebuilt at kickoff. */
   setCars(seats: Seat[]): void {
     const teams = (list: Seat[]) => list.map((s) => s.team).join();
-    if (!this.effects || teams(seats) !== teams(this.seats)) { this.buildCars(seats); return; }
     this.clearEffects();
+    if (!this.effects || teams(seats) !== teams(this.seats)) { this.buildCars(seats); return; }
     this.effects.cleanFloor();
     seats.forEach((s, i) => this.setLook(i, s.look));
   }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Training } from '../src/practice/training';
 import { PACKS, type PackId } from '../src/practice/shots';
+import { blendFrames, takeFrame } from '../src/replay/frame';
 import { FIELDS, surface } from '../src/sim/arena';
 import { ballInGoal } from '../src/sim/ball';
 import { BALL, TICK_RATE } from '../src/sim/constants';
@@ -24,8 +25,9 @@ describe.each(IDS)('an arena of size %s', (size) => {
     expect([Math.max(...xs), Math.min(...xs), Math.max(...zs), Math.min(...zs)].map((n) => +n.toFixed(6))).toEqual([W, -W, L, -L]);
   });
 
-  it('keeps the ball inside, however hard it is hit', () => {
+  it('keeps the ball inside, however hard it is hit, and lets it reach every wall', () => {
     let r = 5;
+    const far = { x: 0, z: 0 };
     const next = () => (r = (r * 16807) % 2147483647) / 2147483647;
     for (let n = 0; n < 60; n++) {
       const m = playing({ size, practice: true });
@@ -34,18 +36,37 @@ describe.each(IDS)('an arena of size %s', (size) => {
       m.ball.vel = v3((next() - 0.5) * 110, (next() - 0.5) * 60, (next() - 0.5) * 110);
       run(m, 3, {}, () => {
         expect(room(m.ball.pos), `ball ${n}`).toBeGreaterThan(BALL.radius - 0.25);
+        if (Math.abs(m.ball.pos.x) > 9) far.z = Math.max(far.z, Math.abs(m.ball.pos.z));
+        far.x = Math.max(far.x, Math.abs(m.ball.pos.x));
         return ballInGoal(m.ball, field) !== null;
       });
     }
+    // A smaller arena would stop it sooner.
+    expect(far.x).toBeGreaterThan(W - BALL.radius - 0.5);
+    expect(far.z).toBeGreaterThan(L - BALL.radius - 0.5);
   });
 
-  it('keeps cars inside that drive and boost into every wall', () => {
+  it('keeps cars inside that drive and boost into every wall, and lets them reach it', () => {
+    const far = { x: 0, z: 0 };
     for (let a = 0; a < 16; a++) {
       const m = playing({ size, practice: true, unlimitedBoost: true });
       const way = (a / 16) * 2 * Math.PI + 0.1;
       put(m, 0, v3(0, 0.29, 0), v3(Math.sin(way), 0, Math.cos(way)));
-      run(m, 8, { throttle: 1, boost: true }, () => { expect(room(m.cars[0].pos), `way ${a}`).toBeGreaterThan(-0.05); });
+      run(m, 8, { throttle: 1, boost: true }, () => {
+        const { pos } = m.cars[0];
+        expect(room(pos), `way ${a}`).toBeGreaterThan(-0.05);
+        if (Math.abs(pos.x) > 9) far.z = Math.max(far.z, Math.abs(pos.z));
+        far.x = Math.max(far.x, Math.abs(pos.x));
+      });
     }
+    expect(far.x).toBeGreaterThan(W - 1);
+    expect(far.z).toBeGreaterThan(L - 1);
+  });
+
+  it('is noted in every frame, which cameras, sound and replays go by', () => {
+    const m = createMatch({ size });
+    const [a, b] = [takeFrame(m, 0), takeFrame(m, 1)];
+    expect([a.size, blendFrames(a, b, 0.5).size]).toEqual([size, size]);
   });
 
   it('counts a goal behind its own goal line', () => {
