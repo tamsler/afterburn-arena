@@ -118,6 +118,10 @@ export class CarMotion {
     } else if (c.sliding && Math.abs(local.x) > 1.5) {
       // Sideways: spinning with throttle, locked without.
       rear = Math.abs(c.throttle) > 0.1 ? ground + Math.sign(c.throttle) * (4 + Math.min(14, Math.abs(local.x) * 0.9)) : ground * 0.2;
+    } else if (c.throttle * ground < -2) {
+      // Braking hard: all wheels turn slower than the ground passes.
+      front = ground * 0.45;
+      rear = ground * 0.35;
     } else if (c.throttle * ground >= -0.5 && Math.abs(c.throttle) > 0.1) {
       rear += c.throttle * 9 * Math.max(0, 1 - Math.abs(ground) / TOP_START);
     }

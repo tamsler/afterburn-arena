@@ -17,9 +17,9 @@ import { Effects, type EffectResult } from './effects';
 import { TEAM_COLOR } from './palette';
 
 const QUALITY = {
-  low: { pixels: 1, samples: 0, crowd: 1400, particles: 3000, bloom: 0.5 },
-  medium: { pixels: 1.25, samples: 2, crowd: 4000, particles: 7000, bloom: 0.75 },
-  high: { pixels: 1.75, samples: 4, crowd: 8000, particles: 12000, bloom: 1 },
+  low: { pixels: 1, samples: 0, crowd: 1400, particles: 3000, bloom: 0.5, ground: { marks: 1500, dust: 200, clods: 250, rate: 0.35 } },
+  medium: { pixels: 1.25, samples: 2, crowd: 4000, particles: 7000, bloom: 0.75, ground: { marks: 4000, dust: 500, clods: 800, rate: 0.7 } },
+  high: { pixels: 1.75, samples: 4, crowd: 8000, particles: 12000, bloom: 1, ground: { marks: 8000, dust: 900, clods: 1600, rate: 1 } },
 } as const;
 
 const BLOOM = 0.62;
@@ -161,6 +161,7 @@ export class World {
     const teams = (list: Seat[]) => list.map((s) => s.team).join();
     if (!this.effects || teams(seats) !== teams(this.seats)) { this.buildCars(seats); return; }
     this.clearEffects();
+    this.effects.cleanFloor();
     seats.forEach((s, i) => this.setLook(i, s.look));
   }
 
@@ -186,7 +187,7 @@ export class World {
     this.looks = seats.map((s) => s.look);
     this.cars = seats.map((s) => new CarView(s.team, s.look));
     for (const c of this.cars) this.scene.add(c.group);
-    this.effects = new Effects(this.cars, seats.map((s) => s.team), this.looks, this.arena, QUALITY[this.quality].particles);
+    this.effects = new Effects(this.cars, seats.map((s) => s.team), this.looks, this.arena, QUALITY[this.quality].particles, QUALITY[this.quality].ground);
     this.scene.add(this.effects.group);
   }
 

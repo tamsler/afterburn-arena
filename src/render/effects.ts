@@ -8,6 +8,7 @@ import type { ArenaView } from './arena';
 import { MAX_GLOWS } from './arena';
 import { EXPLODE, type BlastKit, type BurstOptions } from './blasts';
 import type { CarView } from './car';
+import { Ground, type GroundLimits } from './ground';
 import { TEAM_COLOR, WHITE } from './palette';
 import { Particles, Ribbon } from './particles';
 
@@ -39,6 +40,7 @@ const PULSE = 0.085;
 export class Effects {
   readonly group = new THREE.Group();
   private readonly particles: Particles;
+  private readonly ground: Ground;
   private readonly boostTrails: Ribbon[][];
   private readonly wheelTrails: Ribbon[][];
   private readonly ballTrail = new Ribbon(new THREE.Color(1, 1, 1), 0.45);
@@ -67,7 +69,8 @@ export class Effects {
   private confettiUntil = -1;
   private confettiColor = WHITE;
 
-  constructor(private readonly cars: CarView[], teams: (0 | 1)[], private readonly looks: Look[], private readonly arena: ArenaView, capacity: number) {
+  constructor(private readonly cars: CarView[], teams: (0 | 1)[], private readonly looks: Look[], private readonly arena: ArenaView, capacity: number, ground: GroundLimits) {
+    this.ground = new Ground(arena, ground);
     this.particles = new Particles(capacity);
     this.boostTrails = teams.map((t) => [0, 1].map(() => new Ribbon(TEAM_COLOR[t], 0.42)));
     this.wheelTrails = teams.map((t) => [0, 1].map(() => new Ribbon(TEAM_COLOR[t].clone().lerp(WHITE, 0.5), 0.75)));
@@ -85,7 +88,7 @@ export class Effects {
     for (let i = 0; i < MAX_CHUNKS; i++) this.chunkMesh.setColorAt(i, WHITE);
     this.ballTrail = new Ribbon(this.ballColor, 0.5);
     for (const r of [...this.boostTrails.flat(), ...this.wheelTrails.flat(), this.ballTrail]) this.group.add(r.mesh);
-    this.group.add(this.particles.mesh, this.chunkMesh, this.light);
+    this.group.add(this.ground.group, this.particles.mesh, this.chunkMesh, this.light);
     // Draw one ring and one sphere without light, so that their shaders are ready before the first hit.
     for (const kind of ['ring', 'sphere'] as const) {
       const mesh = this.waveMesh(kind === 'ring');
@@ -97,9 +100,13 @@ export class Effects {
   /** The ball was moved by hand, so its trail must not stretch to the new place. */
   clearBall(): void { this.ballTrail.clear(); }
 
-  /** Drop everything on screen, for a kickoff or the start of a replay. */
+  /** Remove the marks of tires, for a new match. */
+  cleanFloor(): void { this.ground.marks.clear(); }
+
+  /** Drop everything on screen but the marks on the floor, for a kickoff or the start of a replay. */
   clear(): void {
     this.particles.clear();
+    this.ground.settle();
     for (const r of [...this.boostTrails.flat(), ...this.wheelTrails.flat(), this.ballTrail]) r.clear();
     for (const w of this.waves) this.removeWave(w);
     this.waves.length = this.chunks.length = this.flashes.length = this.later.length = 0;
@@ -301,8 +308,10 @@ export class Effects {
     const ticks = Math.min(4, Math.floor(this.carry));
     this.carry -= Math.floor(this.carry);
 
+    this.ground.begin(time, frame.ball.pos);
     frame.cars.forEach((c, i) => {
       const view = this.cars[i];
+      this.ground.drive(i, c, ...view.wheelSpeeds, ticks);
       for (let t = 0; t < ticks && !c.demolished; t++) this.streams(c, view);
       const m = view.body.matrixWorld;
       const boosting = c.boosting && !c.demolished;
@@ -403,7 +412,8 @@ export class Effects {
       }
     }
     const speed = Math.hypot(c.vel.x, c.vel.y, c.vel.z);
-    if (c.sliding && speed > 4) {
+    // On the glass walls there is no turf to tear, so a slide there only smokes.
+    if (c.sliding && speed > 4 && c.up.y < 0.97) {
       for (const x of [-0.36, 0.36]) {
         // Smoke comes from the wheels, which do not lean with the body.
         const p = new THREE.Vector3(x, -0.24, -0.42).applyMatrix4(view.group.matrixWorld);

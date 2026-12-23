@@ -13,9 +13,9 @@ export interface ParticleOptions {
 
 /**
  * A ring buffer of particles that move on the GPU: each is written once and its path is a formula
- * of its age, so thousands cost almost nothing per frame.
+ * of its age, so thousands cost almost nothing per frame. The material decides what the options mean.
  */
-export class Particles {
+export class ParticleBuffer {
   readonly mesh: THREE.Mesh;
   private readonly start: THREE.InstancedBufferAttribute;
   private readonly velocity: THREE.InstancedBufferAttribute;
@@ -26,10 +26,11 @@ export class Particles {
   private dirtyFrom = -1;
   private dirtyCount = 0;
 
-  constructor(readonly capacity: number) {
+  constructor(readonly capacity: number, shape: THREE.BufferGeometry, material: (time: THREE.IUniform<number>) => THREE.ShaderMaterial) {
     const g = new THREE.InstancedBufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
-    g.setIndex([0, 1, 2, 0, 2, 3]);
+    g.setAttribute('position', shape.getAttribute('position'));
+    g.setAttribute('normal', shape.getAttribute('normal'));
+    g.setIndex(shape.index);
     const attribute = (n: number) => new THREE.InstancedBufferAttribute(new Float32Array(capacity * n), n).setUsage(THREE.DynamicDrawUsage) as THREE.InstancedBufferAttribute;
     // start: position and birth time. velocity: velocity and drag. params: life, size, gravity, streak.
     this.start = attribute(4);
@@ -42,42 +43,8 @@ export class Particles {
     g.setAttribute('aColor', this.color);
     g.setAttribute('aParams', this.params);
     g.instanceCount = capacity;
-    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
-      uniforms: { uTime: this.time }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      vertexShader: /* glsl */ `
-        uniform float uTime;
-        attribute vec4 aStart; attribute vec4 aVelocity; attribute vec3 aColor; attribute vec4 aParams;
-        varying vec2 vUv; varying vec3 vColor; varying float vStreak;
-        void main() {
-          float age = uTime - aStart.w;
-          float t = age / aParams.x;
-          if (t < 0.0 || t >= 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-          float k = max(aVelocity.w, 0.001);
-          float decay = exp(-k * age);
-          vec3 p = aStart.xyz + aVelocity.xyz * (1.0 - decay) / k + vec3(0.0, -0.5 * aParams.z * age * age, 0.0);
-          vec3 vel = aVelocity.xyz * decay + vec3(0.0, -aParams.z * age, 0.0);
-          p.y = max(p.y, 0.02);
-          vec4 view = viewMatrix * vec4(p, 1.0);
-          vec2 along = (viewMatrix * vec4(vel, 0.0)).xy;
-          float fast = length(along);
-          along = fast > 0.001 ? along / fast : vec2(1.0, 0.0);
-          float size = aParams.y * (1.0 - t * 0.65);
-          float reach = size + aParams.w * fast * 0.03;
-          view.xy += along * position.x * reach + vec2(-along.y, along.x) * position.y * size;
-          vUv = position.xy; vStreak = aParams.w;
-          vColor = aColor * pow(1.0 - t, 1.4);
-          gl_Position = projectionMatrix * view;
-        }`,
-      fragmentShader: /* glsl */ `
-        varying vec2 vUv; varying vec3 vColor; varying float vStreak;
-        void main() {
-          float d = 1.0 - length(vUv);
-          if (d <= 0.0) discard;
-          gl_FragColor = vec4(vColor * (d * d + pow(d, 6.0) * 1.5), 1.0);
-        }`,
-    }));
+    this.mesh = new THREE.Mesh(g, material(this.time));
     this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = 6;
   }
 
   emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, o: ParticleOptions): void {
@@ -112,6 +79,47 @@ export class Particles {
     }
     this.dirtyFrom = -1;
     this.dirtyCount = 0;
+  }
+}
+
+/** Specks of light: sparks, embers and glowing haze. */
+export class Particles extends ParticleBuffer {
+  constructor(capacity: number) {
+    super(capacity, new THREE.PlaneGeometry(2, 2), (time) => new THREE.ShaderMaterial({
+      uniforms: { uTime: time }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      vertexShader: /* glsl */ `
+        uniform float uTime;
+        attribute vec4 aStart; attribute vec4 aVelocity; attribute vec3 aColor; attribute vec4 aParams;
+        varying vec2 vUv; varying vec3 vColor; varying float vStreak;
+        void main() {
+          float age = uTime - aStart.w;
+          float t = age / aParams.x;
+          if (t < 0.0 || t >= 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+          float k = max(aVelocity.w, 0.001);
+          float decay = exp(-k * age);
+          vec3 p = aStart.xyz + aVelocity.xyz * (1.0 - decay) / k + vec3(0.0, -0.5 * aParams.z * age * age, 0.0);
+          vec3 vel = aVelocity.xyz * decay + vec3(0.0, -aParams.z * age, 0.0);
+          p.y = max(p.y, 0.02);
+          vec4 view = viewMatrix * vec4(p, 1.0);
+          vec2 along = (viewMatrix * vec4(vel, 0.0)).xy;
+          float fast = length(along);
+          along = fast > 0.001 ? along / fast : vec2(1.0, 0.0);
+          float size = aParams.y * (1.0 - t * 0.65);
+          float reach = size + aParams.w * fast * 0.03;
+          view.xy += along * position.x * reach + vec2(-along.y, along.x) * position.y * size;
+          vUv = position.xy; vStreak = aParams.w;
+          vColor = aColor * pow(1.0 - t, 1.4);
+          gl_Position = projectionMatrix * view;
+        }`,
+      fragmentShader: /* glsl */ `
+        varying vec2 vUv; varying vec3 vColor; varying float vStreak;
+        void main() {
+          float d = 1.0 - length(vUv);
+          if (d <= 0.0) discard;
+          gl_FragColor = vec4(vColor * (d * d + pow(d, 6.0) * 1.5), 1.0);
+        }`,
+    }));
+    this.mesh.renderOrder = 6;
   }
 }
 

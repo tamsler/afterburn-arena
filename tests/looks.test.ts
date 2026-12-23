@@ -12,7 +12,7 @@ import { Preview } from '../src/render/preview';
 import { takeFrame } from '../src/replay/frame';
 import { CHOICES, DEFAULTS, loadSettings, saveSettings } from '../src/settings';
 import { createCar } from '../src/sim/car';
-import { v3 } from '../src/sim/math';
+import { qLook, v3 } from '../src/sim/math';
 import { createMatch } from '../src/sim/match';
 import type { SimEvent } from '../src/sim/types';
 
@@ -130,7 +130,7 @@ function stage(look: Partial<Look> = {}) {
   };
   const arena = { glows, celebrate: vi.fn(), hit: vi.fn() } as unknown as ArenaView;
   const cars = match.cars.map((c, i) => new CarView(c.team, looks[i]));
-  const effects = new Effects(cars, match.cars.map((c) => c.team), looks, arena, 3000);
+  const effects = new Effects(cars, match.cars.map((c) => c.team), looks, arena, 3000, { marks: 500, dust: 200, clods: 300, rate: 1 });
   const at = (time: number) => takeFrame(match, time);
   const run = (from: number, to: number) => { for (let t = from; t < to; t += 1 / 60) effects.update(at(t), 1 / 60, new THREE.Vector3(), new THREE.Color()); };
   /** One frame with the drawn cars where the simulated ones are. */
@@ -216,13 +216,18 @@ describe('effects in live play', () => {
 });
 
 describe('effects of a leaning car', () => {
-  it('start at the exhausts in the body, and at the wheels on the ground', () => {
+  it('start at the exhausts in the body, and at the wheels on a wall', () => {
     const s = stage();
     const c = s.match.cars[0];
     Object.assign(c, { vel: v3(9, 0, 9), boosting: true, sliding: true });
     s.draw(1, new THREE.Vector3(3, 4, 0));
     const emit = vi.spyOn(Particles.prototype, 'emit');
     const { group, body, nozzles } = s.cars[0];
+    // Slides only smoke on the glass walls. On the floor they throw up soil instead.
+    c.rot = qLook(v3(0, 1, 0), v3(1, 0, 0));
+    c.groundNormal = v3(1, 0, 0);
+    s.draw(1, new THREE.Vector3(3, 4, 0));
+    emit.mockClear();
     body.position.y = 0.05;
     body.rotation.set(0.1, 0, 0.17);
     group.updateMatrixWorld(true);

@@ -131,6 +131,9 @@ export class CarView {
     this.tail.color.setRGB(braking ? 6 : 1.7, 0.06, 0.1);
   }
 
+  /** How fast the surfaces of the front and the rear tires move, in meters per second. */
+  get wheelSpeeds(): [number, number] { return [this.motion.frontSpeed, this.motion.rearSpeed]; }
+
   /** The shapes stay, because other cars use them too. */
   dispose(): void {
     this.light.dispose();
