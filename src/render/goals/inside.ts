@@ -6,6 +6,8 @@ import { REACT, type Reactions } from './reactions';
 
 const { goalHalfWidth: GW, goalHeight: GH, goalDepth: GD, goalCurve: R } = ARENA;
 const FLAT = GD - R;
+/** Depth from which the inside gives way. Up to there, posts and bar are right behind it. */
+export const LOOSE = 1.5;
 
 /**
  * The inside of a goal, exactly where cars touch it: straight walls and a top, with a back wall that curves
@@ -81,8 +83,8 @@ export const insideMaterial = (shared: Record<string, THREE.IUniform>, reactions
     void main() {
       vEnd = goalEnd(modelMatrix);
       vAt = uv; vIn = position;
-      // It is fixed at the mouth and to the ground, and only ever gives way outward, so nothing passes through it.
-      float loose = smoothstep(0.0, 2.5, position.z) * smoothstep(0.1, 2.2, position.y);
+      // It is fixed to the posts and to the ground, and only ever gives way outward, so nothing passes through it.
+      float loose = smoothstep(${LOOSE.toFixed(1)}, 3.8, position.z) * smoothstep(0.1, 2.2, position.y);
       float d = distance(position, uBlast[vEnd]);
       float age = uAge[vEnd] - d * 0.03;
       float swell = age > 0.0 ? exp(-age * 1.5) * (0.55 + 0.45 * cos(age * 9.0 - d * 0.5)) * (1.0 - exp(-age * 14.0)) : 0.0;

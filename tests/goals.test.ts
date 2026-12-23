@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { FIRES, sunGate } from '../src/render/goals/sungate';
-import { insideShape } from '../src/render/goals/inside';
+import { insideShape, LOOSE } from '../src/render/goals/inside';
 import { mouthEdge } from '../src/render/goals/parts';
 import { danger, GoalReactions, SHOW } from '../src/render/goals/reactions';
 import { ARENA, BALL } from '../src/sim/constants';
@@ -44,6 +44,11 @@ describe('shape of the goals', () => {
   it.each(Object.entries(SOLID))('keeps the %s out of the field and the opening', (_, shape) => {
     const inTheWay = points(shape).filter((p) => p[2] < 0 || room(p) > 0.002);
     expect(inTheWay.slice(0, 3)).toEqual([]);
+  });
+
+  it('has nothing solid behind the cloth where it billows', () => {
+    const beside = points(SOLID['sun gate']).filter(([x, y]) => Math.abs(x) < GW + 1.5 && y < GH + 1.5);
+    expect(Math.max(...beside.map(([, , z]) => z))).toBeLessThan(LOOSE);
   });
 
   it('has an inside where cars touch it', () => {

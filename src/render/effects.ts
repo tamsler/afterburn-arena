@@ -297,7 +297,7 @@ export class Effects {
         this.arena.goals.score(e.pos, color);
         // Sparks fly from the fires as the show reaches them.
         for (const at of this.arena.goals.fires(e.pos)) {
-          for (const wait of [0.9, 1.7]) this.later.push({ at: time + wait, stage: () => this.burst(at, 60, 15, { color: color.clone().multiplyScalar(1.8), size: 0.17, life: 1.3, drag: 1, gravity: -9, streak: 0.7 }, up, 0.5) });
+          for (const wait of [0.9, 1.7]) this.later.push({ at: time + wait, stage: () => this.burst(at, 36, 15, { color: color.clone().multiplyScalar(1.8), size: 0.17, life: 1.3, drag: 1, gravity: -9, streak: 0.7 }, up, 0.5) });
         }
         this.confettiUntil = time + 2.2;
         this.confettiColor = color;

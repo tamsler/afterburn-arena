@@ -179,6 +179,27 @@ describe('goal explosions', () => {
     expect(early / all).toBeGreaterThan(0.8);
   });
 
+  it('adds a few sparks from the fires of a goal, once the explosion is mostly over', () => {
+    const emit = vi.spyOn(Particles.prototype, 'emit');
+    const count = (fires: boolean) => {
+      const s = stage({ blast: 'geyser' });
+      const { goals } = (s.effects as unknown as { arena: { goals: { fires(): unknown[]; score: unknown } } }).arena;
+      goals.fires = () => (fires ? [{ x: 11, y: 11, z: 52 }, { x: -11, y: 11, z: 52 }] : []);
+      s.run(0.9, 1);
+      emit.mockClear();
+      s.effects.event(goal(0), s.at(1));
+      expect(goals.score).toHaveBeenCalledOnce();
+      s.run(1, 1.8);
+      const early = emit.mock.calls.length;
+      s.run(1.8, 4);
+      return { early, all: emit.mock.calls.length };
+    };
+    const [without, sparks] = [count(false), count(true)];
+    expect(sparks.early - without.early).toBeLessThan(10);
+    expect(sparks.all - without.all).toBeGreaterThan(100);
+    expect(sparks.all - without.all).toBeLessThan(180);
+  });
+
   it('holds later stages back while paused, and drops them when the screen is cleared', () => {
     const emit = vi.spyOn(Particles.prototype, 'emit');
     const s = stage({ blast: 'geyser' });
