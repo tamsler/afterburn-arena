@@ -78,6 +78,53 @@ test('starts with the first key press, and falls silent for pause, lost focus an
   expect(await level(page, 'crowdOut')).toBeGreaterThan(0.002);
 });
 
+test('tears the turf while tires slip, also in the replay, and not while driving gently', async ({ page }) => {
+  await start(page);
+  await running(page);
+  await alone(page);
+  await until(page, 'play');
+  await listen(page);
+  /** Note how hard the player's voice is told to tear at each frame. */
+  await page.evaluate(() => {
+    const voice = (window.game.sound as unknown as { cars: { update(...a: unknown[]): void }[] }).cars[0];
+    const real = voice.update.bind(voice);
+    const heard: number[] = [];
+    voice.update = (...a) => { heard.push((a[3] as { tear: number } | undefined)?.tear ?? 0); real(...a); };
+    Object.assign(window, { heard });
+  });
+  const most = () => page.evaluate(() => {
+    const { heard } = window as unknown as { heard: number[] };
+    return Math.max(0, ...heard.splice(0));
+  });
+  await page.waitForTimeout(300);
+  expect(await most()).toBeLessThan(0.02);
+  await page.evaluate(() => {
+    const m = window.game.match;
+    const c = m.cars[0];
+    Object.assign(c.pos, { x: -10, y: 0.3, z: 20 });
+    c.rot = { x: 0, y: 0, z: 0, w: 1 };
+    c.vel = { x: 12, y: 0, z: 8 };
+  });
+  await page.keyboard.down('KeyK');
+  await page.waitForTimeout(500);
+  expect(await most()).toBeGreaterThan(0.5);
+  await page.keyboard.up('KeyK');
+
+  await page.evaluate(() => {
+    const m = window.game.match;
+    Object.assign(m.ball.pos, { x: 0, y: 1, z: 48 });
+    m.ball.vel = { x: 0, y: 0, z: 20 };
+    m.lastTouch = [0, null];
+  });
+  await page.waitForFunction(() => window.game.playback !== null);
+  expect(await played(page)).toEqual(expect.arrayContaining(['explosion', 'soil', 'horn']));
+  await page.evaluate(() => { window.played = []; });
+  await most();
+  await until(page, 'countdown');
+  expect(await most()).toBeGreaterThan(0.5);
+  expect(await played(page)).toContain('soil');
+});
+
 test('stops while the tab is hidden and comes back with it', async ({ page }) => {
   await start(page);
   await running(page);

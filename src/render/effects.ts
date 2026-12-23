@@ -8,15 +8,13 @@ import type { ArenaView } from './arena';
 import { MAX_GLOWS } from './arena';
 import { EXPLODE, type BlastKit, type BurstOptions } from './blasts';
 import type { CarView } from './car';
-import { Ground, type GroundLimits } from './ground';
+import { onTurf, FLOOR, type Soil } from '../turf';
+import { flameOnFloor, Ground, type GroundLimits } from './ground';
 import { TEAM_COLOR, WHITE } from './palette';
 import { Particles, Ribbon } from './particles';
 
 const rand = (lo = 0, hi = 1) => lo + Math.random() * (hi - lo);
 const EMBER = new THREE.Color(1.8, 0.75, 0.2);
-/** Ground that faces up more than this is the floor, and not the curve below a wall. */
-const FLOOR = 0.97;
-const onFloor = (pos: Vec3, normal: Vec3) => normal.y > FLOOR && pos.y < 1.5;
 
 /** A ring or sphere that expands and fades. */
 type WaveKind = 'ring' | 'sphere';
@@ -24,7 +22,8 @@ interface Wave { kind: WaveKind; mesh: THREE.Mesh<THREE.BufferGeometry, THREE.Sh
 interface Chunk { pos: THREE.Vector3; vel: THREE.Vector3; rot: THREE.Euler; spin: THREE.Vector3; born: number; size: number; color: THREE.Color }
 interface Flash { pos: THREE.Vector3; color: THREE.Color; born: number; life: number; radius: number }
 
-export interface EffectResult { shake: number; pulse: number; flash: THREE.Color | null }
+/** `soil` is how much of it an explosion throws up, from 0 to 1. */
+export interface EffectResult { shake: number; pulse: number; flash: THREE.Color | null; soil: number }
 
 const MAX_CHUNKS = 90;
 
@@ -59,8 +58,10 @@ export class Effects {
   /** For each car, where its helix trail has got to and when its next pulse ring is due. */
   private readonly helix: { angle: number; last: THREE.Vector3 | null }[];
   private readonly nextRing: number[];
+  /** How much soil the explosion being set off throws up. */
+  private thrown = 0;
   private readonly kit: BlastKit = {
-    scorch: (pos, radius) => this.ground.explode(pos, radius, this.now),
+    scorch: (pos, radius) => { this.thrown = Math.max(this.thrown, this.ground.explode(pos, radius, this.now)); },
     burst: (...a) => this.burst(...a),
     wave: (kind, pos, normal, color, size, life, power) => this.wave(kind, pos, normal, color, size, life, power, this.now),
     flash: (pos, color, life, radius) => this.flash(pos, color, life, radius, this.now),
@@ -102,6 +103,9 @@ export class Effects {
   }
 
   /** The ball was moved by hand, so its trail must not stretch to the new place. */
+  /** What each car does to the turf at the moment shown. */
+  get soil(): readonly Soil[] { return this.ground.soil; }
+
   clearBall(): void { this.ballTrail.clear(); }
 
   /** Remove the marks of tires, for a new match. */
@@ -198,7 +202,7 @@ export class Effects {
 
   /** `celebrant` is the car whose explosion a goal sets off, where that is not simply the scorer. */
   event(e: SimEvent, frame: Frame, celebrant?: number): EffectResult {
-    const out: EffectResult = { shake: 0, pulse: 0, flash: null };
+    const out: EffectResult = { shake: 0, pulse: 0, flash: null, soil: 0 };
     const { time } = frame;
     this.now = time;
     const up = { x: 0, y: 1, z: 0 };
@@ -223,7 +227,7 @@ export class Effects {
           const k = Math.min(1, e.strength / 35);
           this.burst(e.pos, Math.round(4 + k * 26), 2 + k * 9, { color: this.ballColor.clone().multiplyScalar(1.2), size: 0.05, life: 0.4, drag: 3, gravity: 6, streak: 0.8 }, e.normal, 1);
           this.wave('ring', e.pos, e.normal, this.ballColor, 0.8 + k * 2.4, 0.4, 0.4 + k * 0.9, time);
-          if (onFloor(e.pos, e.normal)) this.ground.strike(e.pos.x, e.pos.z, THREE.MathUtils.smoothstep(e.strength, 6, 28), { dust: 18, clods: 24, speed: 5, from: 0.3 });
+          if (onTurf(e.pos, e.normal)) this.ground.strike(e.pos.x, e.pos.z, THREE.MathUtils.smoothstep(e.strength, 6, 28), { dust: 18, clods: 24, speed: 5, from: 0.3 });
         }
         break;
       case 'bump':
@@ -248,7 +252,7 @@ export class Effects {
         const k = Math.min(1, e.strength / 12);
         if (k < 0.12) break;
         this.wave('ring', { x: e.pos.x - e.normal.x * 0.26, y: e.pos.y - e.normal.y * 0.26, z: e.pos.z - e.normal.z * 0.26 }, e.normal, new THREE.Color(0.6, 0.7, 0.9), 0.9 + k * 1.3, 0.35, 0.35 + k * 0.6, time);
-        if (onFloor(e.pos, e.normal)) this.ground.land(e.car, frame.cars[e.car], e.strength, time);
+        if (onTurf(e.pos, e.normal)) this.ground.land(e.car, frame.cars[e.car], e.strength, time);
         else this.burst(e.pos, Math.round(6 + k * 18), 2 + k * 3, { color: new THREE.Color(0.3, 0.34, 0.42), size: 0.12, life: 0.5, drag: 4 }, e.normal, 1);
         break;
       }
@@ -268,7 +272,7 @@ export class Effects {
         this.wave('ring', { x: e.pos.x, y: 0.05, z: e.pos.z }, up, color, 7.5, 0.6, 2, time);
         this.flash(e.pos, EMBER.clone().multiplyScalar(1.6), 0.55, 16, time);
         this.shatter(e.pos, e.vel, color, time);
-        this.ground.explode(e.pos, 2.8, time);
+        out.soil = this.ground.explode(e.pos, 2.8, time);
         out.shake = 0.75;
         out.pulse = 0.6;
         break;
@@ -282,7 +286,9 @@ export class Effects {
       case 'goal': {
         const color = TEAM_COLOR[e.info.team];
         const by = celebrant ?? e.info.scorer;
+        this.thrown = 0;
         EXPLODE[by === null ? ORIGINAL.blast : this.looks[by].blast](this.kit, e.pos, color);
+        out.soil = this.thrown;
         this.arena.celebrate(color);
         this.confettiUntil = time + 2.2;
         this.confettiColor = color;
@@ -328,6 +334,10 @@ export class Effects {
       for (let t = 0; t < ticks && !c.demolished; t++) this.streams(c, view);
       const m = view.body.matrixWorld;
       const boosting = c.boosting && !c.demolished;
+      if (boosting) {
+        const back = new THREE.Vector3(0, 0, -1).transformDirection(m);
+        this.ground.soil[i].flame = Math.max(...view.nozzles.map((n) => flameOnFloor(n.clone().applyMatrix4(m), back)?.power ?? 0));
+      }
       if (this.looks[i].trail === 'helix') this.wind(i, boosting ? m : null, time, camera);
       else {
         this.helix[i].last = null;

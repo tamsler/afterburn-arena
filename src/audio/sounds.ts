@@ -1,11 +1,11 @@
-import { filter, gain } from './mixer';
+import { filter, gain, type Noises } from './mixer';
 import type { SoundName } from './mix';
 
 /** Everything a short sound needs in order to play. */
 export interface Stage {
   ctx: BaseAudioContext;
   out: AudioNode;
-  noise: AudioBuffer;
+  noise: Noises;
   random: () => number;
   /** From 0 to 1. */
   strength: number;
@@ -16,8 +16,8 @@ export interface Stage {
 
 /** Loudness of each sound. All balancing between short sounds happens here. */
 export const LEVEL: Record<SoundName, number> = {
-  jump: 0.3, jump2: 0.32, dodge: 0.55, land: 0.5, bump: 0.6, padSmall: 0.2, padLarge: 0.3, demo: 0.95,
-  respawn: 0.3, supersonic: 0.45, hit: 0.95, bounce: 0.5, count: 0.42, go: 0.5, explosion: 0.75, horn: 0.85,
+  jump: 0.3, jump2: 0.32, dodge: 0.55, land: 0.55, landGlass: 0.45, bump: 0.6, padSmall: 0.2, padLarge: 0.3, demo: 0.95,
+  respawn: 0.3, supersonic: 0.45, hit: 0.95, bounce: 0.55, bounceGlass: 0.45, soil: 0.85, count: 0.42, go: 0.5, explosion: 0.75, horn: 0.85,
   overtime: 0.7, tick: 0.18, win: 0.7, loss: 0.6, made: 0.32, missed: 0.34, menuMove: 0.1, menuChange: 0.14, menuPick: 0.2, menuBack: 0.16,
 };
 
@@ -66,18 +66,21 @@ class Builder {
   }
 
   /** Filtered noise whose filter slides from one frequency to another. */
-  hiss(type: BiquadFilterType, hz: number, toHz: number, shape: Shape, q = 0.8): this {
+  hiss(type: BiquadFilterType, hz: number, toHz: number, shape: Shape, q = 0.8, of: keyof Noises = 'white'): this {
     const { node, from, to } = this.envelope(shape);
     const f = filter(this.s.ctx, node, type, hz, q);
     f.frequency.setValueAtTime(hz * this.s.pitch, from);
     if (toHz !== hz) f.frequency.exponentialRampToValueAtTime(toHz * this.s.pitch, to);
     const n = this.s.ctx.createBufferSource();
-    n.buffer = this.s.noise;
+    n.buffer = this.s.noise[of];
     n.loop = true;
     n.connect(f);
-    this.run(n, from, to, this.s.random() * 1.9);
+    this.run(n, from, to, this.s.random() * n.buffer.duration * 0.95);
     return this;
   }
+
+  /** Soil that breaks or falls. */
+  soil(of: 'crackle' | 'patter', hz: number, toHz: number, shape: Shape): this { return this.hiss('bandpass', hz, toHz, shape, 0.5, of); }
 
   /** A held chord of bright waves with its top rolled off, like a stadium horn. */
   brass(notes: number[], { time, level = 1, delay = 0 }: Shape): this {
@@ -112,7 +115,13 @@ const RECIPE: Record<SoundName, (b: Builder) => void> = {
   },
   land: (b) => {
     const v = 0.25 + 0.75 * b.k;
-    b.tone('sine', 130 - 30 * b.k, 46, { time: 0.13 + 0.1 * b.k, level: v }).hiss('lowpass', 900, 200, { time: 0.1, level: 0.5 * v });
+    b.tone('sine', 110 - 30 * b.k, 38, { time: 0.15 + 0.14 * b.k, level: v }).hiss('lowpass', 600, 140, { time: 0.12, level: 0.5 * v })
+      .soil('crackle', 750, 320, { time: 0.16 + 0.3 * b.k, level: 1.5 * v * (0.3 + 0.7 * b.k), attack: 0.008 });
+  },
+  landGlass: (b) => {
+    const v = 0.25 + 0.75 * b.k;
+    b.tone('sine', 230 - 40 * b.k, 105, { time: 0.1 + 0.07 * b.k, level: 0.9 * v }).tone('triangle', 690, 610, { time: 0.09, level: 0.16 * v })
+      .hiss('bandpass', 3400, 1800, { time: 0.07, level: 1.1 * v });
   },
   bump: (b) => {
     const v = 0.3 + 0.7 * b.k;
@@ -140,7 +149,19 @@ const RECIPE: Record<SoundName, (b: Builder) => void> = {
   },
   bounce: (b) => {
     const v = 0.12 + 0.88 * b.k;
-    b.tone('sine', 250 - 90 * b.k, 95 - 35 * b.k, { time: 0.12 + 0.16 * b.k, level: v }).hiss('lowpass', 1300, 300, { time: 0.06, level: 0.4 * v });
+    b.tone('sine', 220 - 90 * b.k, 85 - 35 * b.k, { time: 0.12 + 0.18 * b.k, level: v }).hiss('lowpass', 900, 200, { time: 0.07, level: 0.4 * v })
+      .soil('crackle', 800, 340, { time: 0.1 + 0.3 * b.k, level: 1.3 * v * b.k, attack: 0.006 });
+  },
+  bounceGlass: (b) => {
+    const v = 0.12 + 0.88 * b.k;
+    b.tone('sine', 380 - 120 * b.k, 190 - 60 * b.k, { time: 0.1 + 0.12 * b.k, level: v }).tone('triangle', 1040 - 160 * b.k, 900 - 160 * b.k, { time: 0.12 + 0.1 * b.k, level: 0.28 * v })
+      .hiss('bandpass', 3800, 2000, { time: 0.08, level: 1.1 * v });
+  },
+  // Clods come down over a second or so, the heavy ones first.
+  soil: (b) => {
+    const v = 0.3 + 0.7 * b.k;
+    b.soil('crackle', 900, 420, { time: 0.9 + 0.5 * b.k, level: 1.6 * v, attack: 0.18, delay: 0.12 })
+      .soil('patter', 1300, 1900, { time: 1.4 + 0.6 * b.k, level: 1.5 * v, attack: 0.3, delay: 0.25 });
   },
   count: (b) => { b.tone('triangle', 440, 440, { time: 0.22, level: 0.9 }).tone('sine', 880, 880, { time: 0.14, level: 0.3 }); },
   go: (b) => { for (const hz of [880, 1108.7, 1318.5]) b.tone('triangle', hz, hz, { time: 0.6, level: 0.4 }); },

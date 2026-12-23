@@ -252,7 +252,7 @@ export class Game {
   private scene(frame: Frame, pose: CameraPose, rate: number, dt: number): Scene {
     const { phase } = this.match;
     return {
-      frame, ear: pose, rate, dt, player: PLAYER,
+      frame, ear: pose, rate, dt, player: PLAYER, soil: this.world.soil,
       show: this.playback ? 'replay' : this.mode === 'menu' ? 'menu' : 'live',
       still: !this.playback && (phase === 'overtime' || phase === 'over' || this.menu.screen === 'pack'),
       practice: this.practice !== null,
@@ -360,10 +360,10 @@ export class Game {
       case 'finished': this.finishPack(); return;
     }
     // In free play the player means to score at both ends, though one of them counts as an own goal.
-    const { shake } = this.world.event(e, this.next, this.practice instanceof FreePlay ? PLAYER : undefined);
+    const { shake, soil } = this.world.event(e, this.next, this.practice instanceof FreePlay ? PLAYER : undefined);
     if (e.type === 'kickoff') { this.world.clearEffects(); this.chase.snap(); this.prev = this.next; }
     if (this.mode === 'menu') return;
-    this.sound.event(e, this.scene(this.next, this.lastPose ?? NOWHERE, rate, 0));
+    this.sound.event(e, this.scene(this.next, this.lastPose ?? NOWHERE, rate, 0), soil);
 
     const me = this.next.cars[PLAYER].pos;
     const near = (p: { x: number; y: number; z: number }, reach: number) =>
@@ -434,8 +434,8 @@ export class Game {
     const scene = this.scene(frame, pose, this.playback!.speed, elapsed);
     for (const e of events) {
       if (e.type === 'kickoff') continue;
-      this.world.event(e, frame);
-      this.sound.event(e, scene);
+      const { soil } = this.world.event(e, frame);
+      this.sound.event(e, scene, soil);
     }
     this.sound.update(scene);
     this.lastFrame = frame;

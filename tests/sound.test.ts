@@ -126,6 +126,27 @@ describe('sounds for events', () => {
     }
   });
 
+  it('tells turf from glass, and lets soil rain after an explosion at the ground', () => {
+    const frame = takeFrame(playing(), 0);
+    const names = (e: SimEvent, soil = 0, live = true) => cuesFor(e, frame, live, 0, soil).map((c) => c.name);
+    const [floor, wall, curve] = [v3(0, 1, 0), v3(1, 0, 0), v3(0.5, 0.86, 0)];
+    for (const [type, turf, glass] of [['bounce', 'bounce', 'bounceGlass'], ['land', 'land', 'landGlass']] as const) {
+      const on = (normal: typeof floor, y = 0.3) => names({ type, car: 0, strength: 10, pos: v3(0, y, 0), normal });
+      expect(on(floor)).toEqual([turf]);
+      expect(on(wall)).toEqual([glass]);
+      expect(on(curve)).toEqual([glass]);
+      // The roof of a goal faces up as well.
+      expect(on(floor, 6)).toEqual([glass]);
+    }
+    const demo: SimEvent = { type: 'demo', car: 1, by: 0, pos: v3(), vel: v3() };
+    expect(names(demo)).toEqual(['demo']);
+    expect(names(demo, 0.8)).toEqual(['demo', 'soil']);
+    expect(cuesFor(demo, frame, true, 0, 0.8)[1].strength).toBe(0.8);
+    const goal: SimEvent = { type: 'goal', info: { team: 0, scorer: 0, ownGoal: false, speed: 20 }, pos: v3() };
+    expect(names(goal, 1)).toEqual(['explosion', 'soil', 'horn']);
+    expect(names(goal, 1, false)).toEqual(['explosion', 'soil']);
+  });
+
   it('leaves the sounds of the match itself out of replays', () => {
     const frame = takeFrame(playing(), 0);
     const names = (e: SimEvent, live: boolean) => cuesFor(e, frame, live).map((c) => c.name);

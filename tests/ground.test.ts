@@ -338,6 +338,22 @@ describe('strikes on the ground', () => {
     expect(curve).toMatchObject({ dust: 0, clods: 0, patches: [] });
   });
 
+  it('are heard as falling soil wherever they scorch the floor, also in a replay', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5);
+    const m = playing();
+    const frame = takeFrame(m, 1);
+    const cars = m.cars.map((c) => new CarView(c.team, ORIGINAL));
+    const effects = new Effects(cars, m.cars.map((c) => c.team), cars.map(() => ORIGINAL), { ...arena, celebrate() {} } as unknown as ArenaView, 500, LIMITS);
+    const demo = (y: number, time = 1) => effects.event({ type: 'demo', car: 0, by: 1, pos: v3(3, y, -10), vel: v3() }, { ...frame, time }).soil;
+    expect(demo(0.3)).toBeGreaterThan(0.9);
+    expect(demo(1.8)).toBeLessThan(demo(0.3));
+    expect(demo(6)).toBe(0);
+    expect(demo(0.3, 0.5)).toBeGreaterThan(0.9); // time turned back
+    const goal = (z: number) => effects.event({ type: 'goal', info: { team: 0, scorer: 0, ownGoal: false, speed: 20 }, pos: v3(0, 0.93, z) }, frame).soil;
+    expect(goal(ARENA.halfLength + 1.2)).toBeGreaterThan(0.5);
+    expect(effects.event({ type: 'hit', car: 0, pos: v3(), normal: v3(0, 1, 0), strength: 30 } as SimEvent, frame).soil).toBe(0);
+  });
+
   it('scorch the floor once, however often a replay shows it', () => {
     const ground = new Ground(arena, LIMITS);
     ground.begin(5, v3());
@@ -372,6 +388,33 @@ describe('strikes on the ground', () => {
     const near = fitPatch(ARENA.halfWidth - ARENA.curve - 2, 0, 5);
     expect(near).toBeGreaterThan(1);
     expect(near).toBeLessThan(2.1);
+  });
+
+  it('are heard in proportion to how hard the tires tear, and not at all without marks', () => {
+    const heard = (frames: Frame[], ground = new Ground(arena, LIMITS)) => {
+      const car = new CarView(0, ORIGINAL);
+      return frames.map((f) => {
+        car.update(f.cars[0], 1 / 60, f.time);
+        ground.begin(f.time, f.ball.pos);
+        const before = ground.marks.count;
+        ground.drive(0, f.cars[0], ...car.wheelSpeeds, 1);
+        return { tear: ground.soil[0].tear, marked: ground.marks.count > before };
+      });
+    };
+    expect(Math.max(...heard(after([[3, GO], [2, { throttle: 0.4, steer: 0.3 }]])).map((h) => h.tear))).toBeLessThan(0.05);
+    const ground = new Ground(arena, LIMITS);
+    const frames = after(SLIDE);
+    const slide = heard(frames, ground);
+    expect(Math.max(...slide.map((h) => h.tear))).toBeGreaterThan(0.5);
+    expect(slide.some((h) => h.marked)).toBe(true);
+    // A replay adds no marks, but sounds the same.
+    ground.settle();
+    expect(ground.soil.length).toBe(0);
+    const again = heard(frames, ground);
+    expect(again.some((h) => h.marked)).toBe(false);
+    again.forEach((h, i) => { expect(h.tear).toBeCloseTo(slide[i].tear, 5); });
+    // Nor does the sound depend on the graphics.
+    heard(frames, new Ground(arena, { marks: 50, dust: 10, clods: 10, rate: 0 })).forEach((h, i) => { expect(h.tear).toBeCloseTo(slide[i].tear, 5); });
   });
 
   it('blow dust where a flame meets the floor, and not when it points along it', () => {

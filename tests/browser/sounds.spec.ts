@@ -35,14 +35,49 @@ test('every short sound is audible, clean and ends', async ({ page }) => {
   expect(all.padLarge.seconds).toBeGreaterThan(all.padSmall.seconds * 1.5);
 });
 
-test('harder hits and bounces are louder and deeper', async ({ page }) => {
-  for (const name of ['hit', 'bounce'] as const) {
+test('harder hits, bounces and landings are louder and deeper', async ({ page }) => {
+  for (const name of ['hit', 'bounce', 'bounceGlass', 'land', 'landGlass'] as const) {
     const [soft, hard] = await page.evaluate((n) => Promise.all([window.lab.shot(n, 0.1, 1, 1), window.lab.shot(n, 1, 1, 1)]), name);
     expect(hard.rms).toBeGreaterThan(soft.rms * 2.5);
     expect(hard.peak).toBeGreaterThan(soft.peak * 2);
     // Pitch counts cycles over a fixed second, so compare cycles per second of sound.
-    expect(hard.pitch / hard.seconds).toBeLessThan((soft.pitch / soft.seconds) * 0.75);
+    // The crunch of soil has no pitch to count, so take the sounds without it.
+    if (name === 'hit' || name === 'bounceGlass') expect(hard.pitch / hard.seconds).toBeLessThan((soft.pitch / soft.seconds) * 0.75);
   }
+});
+
+test('glass sounds brighter than turf, and turf longer', async ({ page }) => {
+  for (const name of ['bounce', 'land'] as const) for (const strength of [0.2, 0.6, 1]) {
+    const [turf, glass] = await page.evaluate(([n, k]) => Promise.all([window.lab.shot(n, k, 1, 1), window.lab.shot(`${n}Glass`, k, 1, 1)]), [name, strength] as const);
+    expect(glass.bright, `${name} ${strength}`).toBeGreaterThan(turf.bright * 1.4);
+    expect(turf.seconds, `${name} ${strength}`).toBeGreaterThan(glass.seconds * 1.15);
+  }
+});
+
+test('tires tear the turf louder the harder they slip, below boost, and squeal on glass only', async ({ page }) => {
+  const c = await page.evaluate(async () => {
+    const { car } = window.lab;
+    const tear = (t: number, more = {}) => car({ speed: 14, ...more }, 1, { tear: t, flame: 0 });
+    const [none, light, medium, full, boost, slideOnTurf, slideOnGlass, wreck, flame] = await Promise.all([
+      car({ speed: 14 }), tear(0.2), tear(0.6), tear(1), car({ speed: 14, boosting: true }), car({ speed: 14, sliding: true }),
+      car({ speed: 14, sliding: true, up: { x: 1, y: 0, z: 0 } }), tear(1, { demolished: true }), car({ speed: 14, boosting: true }, 1, { tear: 0, flame: 1 }),
+    ]);
+    return { none, light, medium, full, boost, slideOnTurf, slideOnGlass, wreck, flame };
+  });
+  for (const [name, m] of Object.entries(c)) expect(m.valid, name).toBe(true);
+  // What the tires add to the engine.
+  const added = (m: { rms: number }) => Math.sqrt(Math.max(0, m.rms ** 2 - c.none.rms ** 2));
+  expect(added(c.light)).toBeGreaterThan(0.004);
+  expect(added(c.medium)).toBeGreaterThan(added(c.light) * 1.5);
+  expect(added(c.full)).toBeGreaterThan(added(c.medium) * 1.2);
+  expect(added(c.full)).toBeLessThan(added(c.boost));
+  // Without any slip a slide on turf is no different from driving.
+  expect(added(c.slideOnTurf)).toBeLessThan(0.002);
+  expect(added(c.slideOnGlass)).toBeGreaterThan(0.006);
+  expect(c.wreck.rms).toBeLessThan(0.0005);
+  // A flame at the floor is louder and deeper than one in the open air.
+  expect(c.flame.rms).toBeGreaterThan(c.boost.rms * 1.1);
+  expect(c.flame.bright).toBeLessThan(c.boost.bright * 0.8);
 });
 
 test('slow motion makes sounds lower and longer', async ({ page }) => {
@@ -59,7 +94,7 @@ test('cars sound like what they are doing', async ({ page }) => {
     const { car } = window.lab;
     const [idle, fast, coasting, boost, slide, air, wreck] = await Promise.all([
       car({}), car({ speed: 22, throttle: 1 }), car({ speed: 14 }), car({ speed: 14, boosting: true }),
-      car({ speed: 14, sliding: true }), car({ speed: 14, supersonic: true }), car({ speed: 14, boosting: true, demolished: true }),
+      car({ speed: 14, sliding: true, up: { x: 1, y: 0, z: 0 } }), car({ speed: 14, supersonic: true }), car({ speed: 14, boosting: true, demolished: true }),
     ]);
     return { idle, fast, coasting, boost, slide, air, wreck };
   });

@@ -31,21 +31,49 @@ export const filter = (ctx: BaseAudioContext, to: AudioNode, type: BiquadFilterT
   return f;
 };
 
-/** Two seconds of white noise, shared by everything that hisses, roars or cheers. */
-export function makeNoise(ctx: BaseAudioContext, random: () => number): AudioBuffer {
-  const buffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
-  const data = buffer.getChannelData(0);
-  for (let i = 0; i < data.length; i++) data[i] = random() * 2 - 1;
-  return buffer;
+/** Noise that is made once and shared by everything that needs it. */
+export interface Noises {
+  /** Even noise, for all that hisses, roars or cheers. */
+  white: AudioBuffer;
+  /** Noise broken into many small grains, like soil and roots giving way. */
+  crackle: AudioBuffer;
+  /** A few sharp grains, like clods that hit something. */
+  patter: AudioBuffer;
 }
 
-export function loopNoise(ctx: BaseAudioContext, noise: AudioBuffer, to: AudioNode, speed = 1): AudioBufferSourceNode {
+export function makeNoises(ctx: BaseAudioContext, random: () => number): Noises {
+  const buffer = (seconds: number, fill: (data: Float32Array) => void) => {
+    const b = ctx.createBuffer(1, Math.round(ctx.sampleRate * seconds), ctx.sampleRate);
+    fill(b.getChannelData(0));
+    return b;
+  };
+  /** Each grain starts at full strength and dies away within `from` to `to` seconds. */
+  const grains = (perSecond: number, from: number, to: number) => (data: Float32Array) => {
+    for (let n = Math.round((data.length / ctx.sampleRate) * perSecond); n > 0; n--) {
+      const start = Math.floor(random() * data.length);
+      const length = (from + (to - from) * random()) * ctx.sampleRate;
+      // Most grains are small.
+      const level = 0.3 + 1.5 * random() ** 3;
+      // Those at the end go on at the beginning, so that the loop has no seam.
+      for (let i = 0; i < length; i++) data[(start + i) % data.length] += (random() * 2 - 1) * level * (1 - i / length) ** 3;
+    }
+  };
+  return {
+    white: buffer(2, (data) => { for (let i = 0; i < data.length; i++) data[i] = random() * 2 - 1; }),
+    // Odd lengths, so that the two never fall into a rhythm together.
+    crackle: buffer(4.3, grains(110, 0.004, 0.03)),
+    patter: buffer(6.1, grains(16, 0.003, 0.014)),
+  };
+}
+
+/** `from` is where in the loop to begin, so that several cars do not play the same grains. */
+export function loopNoise(ctx: BaseAudioContext, noise: AudioBuffer, to: AudioNode, speed = 1, from = 0): AudioBufferSourceNode {
   const s = ctx.createBufferSource();
   s.buffer = noise;
   s.loop = true;
   s.playbackRate.value = speed;
   s.connect(to);
-  s.start();
+  s.start(0, from % noise.duration);
   return s;
 }
 

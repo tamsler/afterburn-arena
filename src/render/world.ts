@@ -9,6 +9,7 @@ import type { SimEvent, Team } from '../sim/types';
 import type { Frame } from '../replay/frame';
 import type { Quality } from '../settings';
 import { sameLook, type Look } from '../looks';
+import type { Soil } from '../turf';
 import { ArenaView } from './arena';
 import { BallView } from './ball';
 import type { CameraPose } from './camera';
@@ -208,6 +209,9 @@ export class World {
     if (r.flash) this.flash.copy(r.flash).multiplyScalar(0.09);
     return r;
   }
+
+  /** What each car did to the turf in the last frame drawn. */
+  get soil(): readonly Soil[] { return this.effects?.soil ?? []; }
 
   clearBallTrail(): void { this.effects?.clearBall(); }
 

@@ -1,12 +1,15 @@
 import type { CarFrame } from '../replay/frame';
 import { len, smoothstep } from '../sim/math';
 import { enginePitch, slowPitch, type Placement } from './mix';
-import { filter, gain, Knob, loopNoise } from './mixer';
+import { FLOOR, type Soil } from '../turf';
+import { filter, gain, Knob, loopNoise, type Noises } from './mixer';
 
 /** Loudness of the continuous sounds of a car. */
-export const CAR_LEVEL = { idle: 0.05, engine: 0.12, boost: 0.34, slide: 0.16, wind: 0.09 };
+export const CAR_LEVEL = { idle: 0.05, engine: 0.12, boost: 0.34, slide: 0.16, wind: 0.09, tear: 0.56, patter: 0.4, scour: 0.95 };
 
-/** The sounds a car makes for as long as it does something: engine, boost, sliding and rushing air. */
+const NONE: Soil = { tear: 0, flame: 0 };
+
+/** The sounds a car makes for as long as it does something: engine, boost, sliding, torn turf and rushing air. */
 export class CarVoice {
   private readonly pan: Knob;
   private readonly loudness: Knob;
@@ -18,9 +21,14 @@ export class CarVoice {
   private readonly slide: Knob;
   private readonly slideTone: Knob;
   private readonly wind: Knob;
+  private readonly tear: Knob;
+  private readonly tearTone: Knob;
+  private readonly tearSpeed: Knob;
+  private readonly patter: Knob;
+  private readonly scour: Knob;
 
   /** `variant` sets engines slightly apart, so that several cars do not sound like one. */
-  constructor(ctx: BaseAudioContext, to: AudioNode, noise: AudioBuffer, private readonly variant = 0) {
+  constructor(ctx: BaseAudioContext, to: AudioNode, noise: Noises, private readonly variant = 0) {
     const panner = ctx.createStereoPanner();
     panner.connect(to);
     this.pan = new Knob(ctx, panner.pan);
@@ -55,11 +63,27 @@ export class CarVoice {
     this.wind = new Knob(ctx, wind.gain);
     const air = filter(ctx, wind, 'highpass', 1700, 0.6);
 
-    const hiss = loopNoise(ctx, noise, roar, 1 - variant * 0.03);
+    const hiss = loopNoise(ctx, noise.white, roar, 1 - variant * 0.03);
     for (const node of [rumble, squeal, air]) hiss.connect(node);
+
+    // Turf: a low rumble under crackling grains, and clods that hit the car.
+    const tear = gain(ctx, out, 0);
+    this.tear = new Knob(ctx, tear.gain);
+    hiss.connect(filter(ctx, gain(ctx, tear, 0.55), 'lowpass', 170, 0.7));
+    const rip = filter(ctx, tear, 'bandpass', 1100, 0.5);
+    this.tearTone = new Knob(ctx, rip.frequency, 1100);
+    const crackle = loopNoise(ctx, noise.crackle, rip, 1, variant * 1.07);
+    this.tearSpeed = new Knob(ctx, crackle.playbackRate, 1);
+    // The flame tears at the ground too, deeper than the tires.
+    const scour = gain(ctx, out, 0);
+    this.scour = new Knob(ctx, scour.gain);
+    crackle.connect(filter(ctx, scour, 'lowpass', 750, 0.8));
+    const patter = gain(ctx, out, 0);
+    this.patter = new Knob(ctx, patter.gain);
+    loopNoise(ctx, noise.patter, filter(ctx, patter, 'bandpass', 2300, 0.6), 1 + variant * 0.04, variant * 1.43);
   }
 
-  update(c: CarFrame, at: Placement, rate: number): void {
+  update(c: CarFrame, at: Placement, rate: number, { tear, flame } = NONE): void {
     if (c.demolished) { this.loudness.to(0, 0.03); return; }
     this.pan.to(at.pan, 0.08);
     this.loudness.to(at.gain, 0.08);
@@ -71,8 +95,15 @@ export class CarVoice {
     this.tone.to((220 + speed * 26 + push * 260) * slow, 0.1);
     this.engine.to(CAR_LEVEL.idle + (CAR_LEVEL.engine - CAR_LEVEL.idle) * Math.max(push * 0.75, Math.min(1, speed / 23)), 0.12);
     this.boost.to(c.boosting ? CAR_LEVEL.boost : 0, c.boosting ? 0.06 : 0.12);
-    this.boostTone.to((520 + speed * 16) * slow, 0.1);
-    this.slide.to(c.sliding ? CAR_LEVEL.slide * smoothstep(4, 14, speed) : 0, 0.08);
+    this.boostTone.to((520 + speed * 16) * slow * (1 - 0.3 * flame), 0.1);
+    this.scour.to(c.boosting ? CAR_LEVEL.scour * flame : 0, 0.06);
+    // Harder is louder, deeper and denser.
+    this.tear.to(CAR_LEVEL.tear * tear ** 0.8, tear > 0 ? 0.04 : 0.1);
+    this.tearTone.to((1400 - 650 * tear) * slow, 0.08);
+    this.tearSpeed.to((0.75 + 0.55 * tear) * slow, 0.08);
+    this.patter.to(CAR_LEVEL.patter * smoothstep(0.35, 0.9, tear), 0.1);
+    // Tires only squeal on glass.
+    this.slide.to(c.sliding && c.up.y < FLOOR ? CAR_LEVEL.slide * smoothstep(4, 14, speed) : 0, 0.08);
     this.slideTone.to((1500 + speed * 22) * slow, 0.1);
     this.wind.to(CAR_LEVEL.wind * (c.supersonic ? 1 : 0.35 * smoothstep(14, 22, speed)), 0.2);
   }

@@ -1,13 +1,14 @@
 import type { Frame } from '../replay/frame';
 import type { Settings } from '../settings';
 import type { SimEvent } from '../sim/types';
+import type { Soil } from '../turf';
 import { CarVoice } from './car';
 import { Crowd } from './crowd';
 import {
   CENTER, crowdReaction, crowdThreat, cuesFor, Limits, place, slowLength, slowPitch,
   type Cue, type Ear, type SoundName,
 } from './mix';
-import { Chain, gain, loopNoise, filter, makeNoise, volumeGain } from './mixer';
+import { Chain, gain, loopNoise, filter, makeNoises, volumeGain, type Noises } from './mixer';
 import { playSound } from './sounds';
 
 export interface Scene {
@@ -22,13 +23,15 @@ export interface Scene {
   /** The match has stopped moving, so cars no longer make noise. */
   still: boolean;
   player: number;
+  /** What each car does to the turf. */
+  soil: readonly Soil[];
   /** In practice the stands are quieter. */
   practice: boolean;
 }
 
 interface Shot { out: GainNode; sources: AudioScheduledSourceNode[]; menu: boolean }
 
-interface Rig { ctx: AudioContext; chain: Chain; noise: AudioBuffer; crowd: Crowd }
+interface Rig { ctx: AudioContext; chain: Chain; noise: Noises; crowd: Crowd }
 
 /**
  * All sound in the game. It reads the same frames and events as the graphics. Until the browser
@@ -71,8 +74,8 @@ export class Sound {
   private build(): Rig {
     const ctx = new AudioContext({ latencyHint: 'interactive' });
     const chain = new Chain(ctx);
-    const noise = makeNoise(ctx, Math.random);
-    const rig = { ctx, chain, noise, crowd: new Crowd(ctx, chain.crowd, noise) };
+    const noise = makeNoises(ctx, Math.random);
+    const rig = { ctx, chain, noise, crowd: new Crowd(ctx, chain.crowd, noise.white) };
     this.setVolumes(rig);
     return rig;
   }
@@ -93,7 +96,7 @@ export class Sound {
     g.gain.setValueAtTime(0, ctx.currentTime);
     g.gain.linearRampToValueAtTime(0.4, ctx.currentTime + 0.08);
     g.gain.linearRampToValueAtTime(0, ctx.currentTime + 0.7);
-    const source = loopNoise(ctx, noise, filter(ctx, g, 'bandpass', 700, 1.2), 0.9);
+    const source = loopNoise(ctx, noise.white, filter(ctx, g, 'bandpass', 700, 1.2), 0.9);
     source.stop(ctx.currentTime + 0.75);
   }
 
@@ -111,12 +114,13 @@ export class Sound {
     if (this.running) this.shoot({ name: made ? 'made' : 'missed', strength: 1, pos: null, car: null }, CENTER, 1, this.rig!.chain.arena);
   }
 
-  event(e: SimEvent, scene: Pick<Scene, 'frame' | 'ear' | 'rate' | 'show' | 'player'>): void {
+  /** `soil` is how much of it an explosion throws up. */
+  event(e: SimEvent, scene: Pick<Scene, 'frame' | 'ear' | 'rate' | 'show' | 'player'>, soil = 0): void {
     if (!this.running || scene.show === 'menu') return;
     const { frame, ear, rate, show, player } = scene;
     const live = show === 'live';
     this.rig!.crowd.react(crowdReaction(e));
-    for (const cue of cuesFor(e, frame, live, frame.cars[player]?.team)) {
+    for (const cue of cuesFor(e, frame, live, frame.cars[player]?.team, soil)) {
       const at = !cue.pos || (live && cue.car === player) ? CENTER : place(cue.pos, ear);
       // Match sounds keep their normal pitch in slow motion.
       this.shoot(cue, at, cue.pos || !live ? rate : 1, this.rig!.chain.arena);
@@ -166,7 +170,7 @@ export class Sound {
   update(scene: Scene): void {
     if (!this.rig || !this.running) return;
     const { ctx, chain, noise, crowd } = this.rig;
-    const { frame, ear, rate, dt, show, still, player, practice } = scene;
+    const { frame, ear, rate, dt, show, still, player, practice, soil } = scene;
     const inMenu = show === 'menu';
     chain.arenaGate.to(inMenu ? 0 : 1, 0.04);
     chain.crowdGate.to(inMenu || practice ? 0.5 : 1, 0.15);
@@ -180,7 +184,7 @@ export class Sound {
       const c = frame.cars[i];
       if (!c || inMenu || still) { voice.silence(); return; }
       const at = show === 'live' && i === player ? CENTER : place(c.pos, ear);
-      voice.update(c, at, rate);
+      voice.update(c, at, rate, soil[i]);
       if (c.supersonic && !this.fast[i]) this.shoot({ name: 'supersonic', strength: 1, pos: c.pos, car: i }, at, rate, chain.arena);
       this.fast[i] = c.supersonic;
     });

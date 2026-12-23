@@ -2,6 +2,7 @@ import type { Frame } from '../replay/frame';
 import { ARENA } from '../sim/constants';
 import { clamp, cross, dot, len, norm, smoothstep, sub, type Vec3 } from '../sim/math';
 import type { SimEvent } from '../sim/types';
+import { onTurf } from '../turf';
 
 /** Decides what is heard, how loud and from where. Nothing here touches the browser. */
 
@@ -48,8 +49,8 @@ export const clockTicks = (before: number, now: number): boolean =>
   now > 0 && now < before && Math.ceil(now) <= 10 && Math.ceil(now) < Math.ceil(before);
 
 export type SoundName =
-  | 'jump' | 'jump2' | 'dodge' | 'land' | 'bump' | 'padSmall' | 'padLarge' | 'demo' | 'respawn' | 'supersonic'
-  | 'hit' | 'bounce' | 'count' | 'go' | 'explosion' | 'horn' | 'overtime' | 'tick' | 'win' | 'loss'
+  | 'jump' | 'jump2' | 'dodge' | 'land' | 'landGlass' | 'bump' | 'padSmall' | 'padLarge' | 'demo' | 'respawn' | 'supersonic'
+  | 'hit' | 'bounce' | 'bounceGlass' | 'soil' | 'count' | 'go' | 'explosion' | 'horn' | 'overtime' | 'tick' | 'win' | 'loss'
   | 'made' | 'missed' | 'menuMove' | 'menuChange' | 'menuPick' | 'menuBack';
 
 export interface Cue {
@@ -64,22 +65,24 @@ export interface Cue {
 
 /**
  * The sounds an event makes. Replays leave out the sounds that belong to the match itself, such as
- * the countdown, which would be confusing the second time.
+ * the countdown, which would be confusing the second time. `soil` is how much of it an explosion
+ * throws up, from 0 to 1.
  */
-export function cuesFor(e: SimEvent, frame: Frame, live: boolean, playerTeam = 0): Cue[] {
+export function cuesFor(e: SimEvent, frame: Frame, live: boolean, playerTeam = 0, soil = 0): Cue[] {
   const one = (name: SoundName, pos: Vec3 | null = null, strength = 1, car: number | null = null): Cue[] =>
     [{ name, strength: clamp(strength, 0, 1), pos, car }];
+  const rain = (pos: Vec3 | null, car: number | null) => (soil > 0 ? one('soil', pos, soil, car) : []);
   switch (e.type) {
     case 'hit': return one('hit', e.pos, e.strength / 35, e.car);
-    case 'bounce': return e.strength > 2.5 ? one('bounce', e.pos, e.strength / 35) : [];
+    case 'bounce': return e.strength > 2.5 ? one(onTurf(e.pos, e.normal) ? 'bounce' : 'bounceGlass', e.pos, e.strength / 35) : [];
     case 'bump': return one('bump', e.pos, e.strength / 20, e.a);
     case 'jump': return one(e.second ? 'jump2' : 'jump', e.pos, 1, e.car);
     case 'dodge': return one('dodge', e.pos, 1, e.car);
-    case 'land': return e.strength > 1 ? one('land', e.pos, e.strength / 12, e.car) : [];
+    case 'land': return e.strength > 1 ? one(onTurf(e.pos, e.normal) ? 'land' : 'landGlass', e.pos, e.strength / 12, e.car) : [];
     case 'pad': return one(e.large ? 'padLarge' : 'padSmall', frame.cars[e.car].pos, 1, e.car);
-    case 'demo': return one('demo', e.pos, 1, e.car);
+    case 'demo': return [...one('demo', e.pos, 1, e.car), ...rain(e.pos, e.car)];
     case 'respawn': return one('respawn', e.pos, 1, e.car);
-    case 'goal': return live ? [...one('explosion'), ...one('horn')] : one('explosion');
+    case 'goal': return [...one('explosion'), ...rain(null, null), ...(live ? one('horn') : [])];
     case 'count': return live ? one('count') : [];
     case 'go': return live ? one('go') : [];
     case 'overtime': return live ? one('overtime') : [];

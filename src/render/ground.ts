@@ -4,6 +4,7 @@ import { sampleArena, surface } from '../sim/arena';
 import { CAR } from '../sim/constants';
 import { add, cross, qRotate, type Vec3 } from '../sim/math';
 import { MAX_GLOWS, type ArenaView } from './arena';
+import { FLOOR, type Soil } from '../turf';
 import { TIRE } from './car/wheel';
 import { GLSL } from './palette';
 import { ParticleBuffer } from './particles';
@@ -24,7 +25,7 @@ const CLOD = new THREE.Color(0.085, 0.058, 0.04);
 const GRASS = new THREE.Color(0.05, 0.15, 0.06);
 /** Seconds for which a hard landing presses the tires into the turf. */
 const PRESS = 0.16;
-/** From how far away a boost flame still blows dust off the floor. */
+/** From how far away a boost flame still blows soil off the floor. */
 const FLAME = 3.2;
 
 /** Where a wheel touches the floor, and how the tire scrapes over it there. */
@@ -40,7 +41,7 @@ const WHEELS = [[1, 1], [-1, 1], [1, -1], [-1, -1]] as const;
 
 /** One entry for each wheel, or null if it does not touch the floor. Speeds are those of the tires' surfaces. */
 export function contacts(c: CarFrame, frontSpeed: number, rearSpeed: number): (Contact | null)[] {
-  if (c.demolished || !c.grounded || c.up.y < 0.97) return WHEELS.map(() => null);
+  if (c.demolished || !c.grounded || c.up.y < FLOOR) return WHEELS.map(() => null);
   const fwd = qRotate(c.rot, { x: 0, y: 0, z: 1 });
   const side = qRotate(c.rot, { x: 1, y: 0, z: 0 });
   return WHEELS.map(([sx, sz], i) => {
@@ -74,6 +75,15 @@ const LIT = /* glsl */ `
 const probe = surface();
 /** Whether the floor is flat here, and not curving up into a wall. */
 const flat = (x: number, z: number): boolean => { sampleArena(x, 0.01, z, probe); return probe.ny > 0.999 && probe.d < 0.02; };
+
+/** Where a flame from here in this direction meets the floor, and how strongly, from 0 to 1. */
+export function flameOnFloor(from: Vec3, dir: Vec3): { x: number; z: number; power: number } | null {
+  if (dir.y > -0.15) return null;
+  const far = Math.max(0, (from.y - 0.03) / -dir.y);
+  if (far > FLAME) return null;
+  const [x, z] = [from.x + dir.x * far, from.z + dir.z * far];
+  return flat(x, z) ? { x, z, power: 1 - far / FLAME } : null;
+}
 
 /** How large a round patch of at most this radius can be here without running into a wall. */
 export function fitPatch(x: number, z: number, radius: number): number {
@@ -393,13 +403,20 @@ export class Ground {
     this.clods.update(time);
   }
 
+  /** What each car does to the floor right now, for the sound. */
+  readonly soil: Soil[] = [];
+
   /** What the wheels of a car do to the floor. `ticks` is how many sixtieths of a second have passed. */
   drive(car: number, c: CarFrame, frontSpeed: number, rearSpeed: number, ticks: number): void {
     const forward = qRotate(c.rot, { x: 0, y: 0, z: 1 });
     const { force, at: since } = this.landed[car] ?? { force: 0, at: -9 };
     const press = force * Math.max(0, 1 - Math.abs(this.now - since) / PRESS);
-    contacts(c, frontSpeed, rearSpeed).forEach((at, i) => {
-      if (at) at.tear = Math.min(1, at.tear + press);
+    const wheels = contacts(c, frontSpeed, rearSpeed);
+    for (const at of wheels) if (at) at.tear = Math.min(1, at.tear + press);
+    // Two wheels are enough to be heard in full, as in a hard start.
+    const [a, b] = wheels.map((at) => at?.tear ?? 0).sort((x, y) => y - x);
+    this.soil[car] = { tear: (a + b) / 2, flame: 0 };
+    wheels.forEach((at, i) => {
       this.marks.roll(car * 4 + i, at, forward);
       if (at && at.tear > 0) for (let t = 0; t < ticks; t++) this.throw(at, c.vel);
     });
@@ -461,11 +478,10 @@ export class Ground {
 
   /** A flame blows from here in this direction. Call once for each sixtieth of a second. */
   blow(from: Vec3, dir: Vec3): void {
-    if (dir.y > -0.15) return;
-    const far = (from.y - 0.03) / -dir.y;
-    if (far > FLAME) return;
-    const [x, z, power] = [from.x + dir.x * far, from.z + dir.z * far, 1 - Math.max(0, far) / FLAME];
-    if (Math.random() >= 1.1 * power * this.limits.rate || !flat(x, z)) return;
+    const at = flameOnFloor(from, dir);
+    if (!at) return;
+    const { x, z, power } = at;
+    if (Math.random() >= 1.1 * power * this.limits.rate) return;
     // The jet is turned aside by the floor, and spreads mostly the way it came.
     const a = rand(0, Math.PI * 2);
     const v = rand(1, 3.6) * (0.4 + power);
@@ -473,18 +489,19 @@ export class Ground {
     if (Math.random() < 0.3 * power) this.clod(x, z, (Math.cos(a) * 0.6 + dir.x) * v, rand(0.6, 2), (Math.sin(a) * 0.6 + dir.z) * v);
   }
 
-  /** Something explodes this far across. Above the floor by more than that, the floor does not notice. */
-  explode(pos: Vec3, radius: number, time: number): void {
+  /** Something explodes this far across. Above the floor by more than that, the floor does not notice. Returns how much it does. */
+  explode(pos: Vec3, radius: number, time: number): number {
     const power = 1 - THREE.MathUtils.smoothstep(pos.y, radius * 0.35, radius);
-    if (power <= 0.05) return;
+    if (power <= 0.05 || !flat(pos.x, pos.z)) return 0;
     this.marks.scorch(pos.x, pos.z, radius, 0.35 + 0.65 * power, time);
     this.strike(pos.x, pos.z, power, { dust: 34, clods: 70, speed: 3 + radius, size: 1 + radius * 0.2, from: radius * 0.2 });
+    return power;
   }
 
   /** Drop what is in the air. Marks stay, because they belong to the floor. */
   settle(): void {
     this.marks.cut();
-    this.landed.length = 0;
+    this.landed.length = this.soil.length = 0;
     this.dust.clear();
     this.clods.clear();
   }

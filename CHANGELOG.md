@@ -2,6 +2,14 @@
 
 Each version has its own section, newest first. The numbers are explained in [AGENTS.md](AGENTS.md).
 
+## 1.2.0
+
+You can now hear the ground.
+
+- Tires tear audibly through the turf in slides, hard starts, hard braking and hard landings, and soil patters against the car.
+- Landings and ball bounces sound deep and crunchy on turf, and bright on the glass walls. Tires only squeal on glass.
+- A boost flame sounds rougher close to the floor, and soil rains down after explosions at the ground.
+
 ## 1.1.1
 
 Fixes from a review of the whole game.

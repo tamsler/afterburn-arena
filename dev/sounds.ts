@@ -2,10 +2,11 @@
 import { CarVoice } from '../src/audio/car';
 import { Crowd } from '../src/audio/crowd';
 import { CENTER, slowLength, slowPitch, type SoundName } from '../src/audio/mix';
-import { Chain, makeNoise } from '../src/audio/mixer';
+import { Chain, makeNoises, type Noises } from '../src/audio/mixer';
 import { playSound, SOUND_NAMES } from '../src/audio/sounds';
 import type { CarFrame } from '../src/replay/frame';
 import { nextRandom } from '../src/sim/rng';
+import type { Soil } from '../src/turf';
 
 const car = (c: Partial<CarFrame> & { speed?: number } = {}): CarFrame => ({
   id: 0, team: 0, pos: { x: 0, y: 0, z: 0 }, rot: { x: 0, y: 0, z: 0, w: 1 }, spin: { x: 0, y: 0, z: 0 },
@@ -13,33 +14,36 @@ const car = (c: Partial<CarFrame> & { speed?: number } = {}): CarFrame => ({
   supersonic: false, sliding: false, dodging: false, demolished: false, ...c, vel: { x: 0, y: 0, z: c.speed ?? 0 },
 });
 
-export interface Measured { peak: number; rms: number; seconds: number; pitch: number; valid: boolean }
+export interface Measured { peak: number; rms: number; seconds: number; pitch: number; bright: number; valid: boolean }
 
 const RATE = 44100;
 const seeded = () => { const s = { rng: 7 }; return () => nextRandom(s); };
 
 /** Render without speakers and measure the result from `from` seconds on. */
-async function measure(seconds: number, build: (ctx: OfflineAudioContext, noise: AudioBuffer, random: () => number) => void, from = 0): Promise<Measured> {
+async function measure(seconds: number, build: (ctx: OfflineAudioContext, noise: Noises, random: () => number) => void, from = 0): Promise<Measured> {
   const ctx = new OfflineAudioContext(2, RATE * seconds, RATE);
   const random = seeded();
-  build(ctx, makeNoise(ctx, random), random);
+  build(ctx, makeNoises(ctx, random), random);
   const out = await ctx.startRendering();
   const [a, b] = [out.getChannelData(0), out.getChannelData(1)];
-  let peak = 0, sum = 0, last = 0, crossings = 0, valid = true, low = 0;
+  let peak = 0, sum = 0, edges = 0, before = 0, last = 0, crossings = 0, valid = true, low = 0;
   for (let i = Math.floor(from * RATE); i < a.length; i++) {
     const x = (a[i] + b[i]) / 2;
     if (!Number.isFinite(a[i] + b[i])) valid = false;
     const m = Math.max(Math.abs(a[i]), Math.abs(b[i]));
     peak = Math.max(peak, m);
     sum += x * x;
+    edges += (x - before) ** 2;
+    before = x;
     if (m > 1e-4) last = i;
+    // How much changes from one sample to the next grows with the share of high tones.
     // Zero crossings per second give a rough pitch. A light low-pass keeps hiss from dominating it.
     const next = low + (x - low) * 0.12;
     if (low <= 0 && next > 0) crossings++;
     low = next;
   }
   const n = a.length - Math.floor(from * RATE);
-  return { peak, rms: Math.sqrt(sum / n), seconds: last / RATE, pitch: (crossings * RATE) / n, valid };
+  return { peak, rms: Math.sqrt(sum / n), seconds: last / RATE, pitch: (crossings * RATE) / n, bright: Math.sqrt(edges / (sum || 1)), valid };
 }
 
 const lab = {
@@ -51,12 +55,12 @@ const lab = {
   shot: (name: SoundName, strength = 1, rate = 1, seconds = 5) => measure(seconds, (ctx, noise, random) => {
     playSound(name, { ctx, out: ctx.destination, noise, random, strength, pitch: slowPitch(rate), length: slowLength(rate) });
   }),
-  car: (c: Parameters<typeof car>[0], rate = 1) => measure(1.5, (ctx, noise) => {
-    new CarVoice(ctx, ctx.destination, noise).update(car(c), CENTER, rate);
+  car: (c: Parameters<typeof car>[0], rate = 1, soil?: Soil) => measure(1.5, (ctx, noise) => {
+    new CarVoice(ctx, ctx.destination, noise).update(car(c), CENTER, rate, soil);
   }, 0.75),
   /** The crowd after `seconds` of the given danger, with an optional reaction at the start. */
   crowd: (threat: number, reaction = 0, settle = 3) => measure(2, (ctx, noise) => {
-    const crowd = new Crowd(ctx, ctx.destination, noise);
+    const crowd = new Crowd(ctx, ctx.destination, noise.white);
     crowd.react(reaction);
     for (let t = 0; t < settle; t += 1 / 60) crowd.update(threat, 1 / 60);
   }, 1),
@@ -65,11 +69,11 @@ const lab = {
     const chain = new Chain(ctx);
     chain.arenaGate.to(1, 0); chain.crowdGate.to(1, 0);
     for (let i = 0; i < 4; i++) {
-      new CarVoice(ctx, chain.arena, noise, i).update(car({ speed: 23, boosting: true, supersonic: true, sliding: true }), CENTER, 1);
+      new CarVoice(ctx, chain.arena, noise, i).update(car({ speed: 23, boosting: true, supersonic: true, sliding: true }), CENTER, 1, { tear: 1, flame: 1 });
     }
-    const crowd = new Crowd(ctx, chain.crowd, noise);
+    const crowd = new Crowd(ctx, chain.crowd, noise.white);
     crowd.react(1); crowd.update(1, 1);
-    for (const name of ['explosion', 'horn', 'demo', 'hit', 'bump', 'supersonic'] as const) {
+    for (const name of ['explosion', 'horn', 'demo', 'hit', 'bump', 'supersonic', 'soil', 'land', 'bounce', 'bounceGlass'] as const) {
       playSound(name, { ctx, out: chain.arena, noise, random, strength: 1, pitch: 1, length: 1 });
     }
   }),
@@ -80,8 +84,8 @@ Object.assign(window, { lab });
 // --- The page itself ---
 const $ = (id: string) => document.getElementById(id)!;
 const value = (id: string) => Number(($(id) as HTMLInputElement).value);
-let live: { ctx: AudioContext; chain: Chain; noise: AudioBuffer; voice: CarVoice; crowd: Crowd } | null = null;
-const state = { engine: false, boosting: false, sliding: false, supersonic: false, crowd: false };
+let live: { ctx: AudioContext; chain: Chain; noise: Noises; voice: CarVoice; crowd: Crowd } | null = null;
+const state = { engine: false, boosting: false, flame: false, tearing: false, squeal: false, supersonic: false, crowd: false };
 
 function start() {
   if (!live) {
@@ -89,13 +93,16 @@ function start() {
     const chain = new Chain(ctx);
     chain.arenaGate.to(1); chain.crowdGate.to(1);
     chain.volume.to(0.57); chain.crowdVolume.to(0.44);
-    const noise = makeNoise(ctx, Math.random);
-    live = { ctx, chain, noise, voice: new CarVoice(ctx, chain.arena, noise), crowd: new Crowd(ctx, chain.crowd, noise) };
+    const noise = makeNoises(ctx, Math.random);
+    live = { ctx, chain, noise, voice: new CarVoice(ctx, chain.arena, noise), crowd: new Crowd(ctx, chain.crowd, noise.white) };
     chain.crowdGate.to(0);
     setInterval(() => {
       const { voice, crowd } = live!;
-      if (state.engine || state.boosting || state.sliding || state.supersonic) {
-        voice.update(car({ ...state, speed: value('speed'), throttle: 1 }), CENTER, value('rate'));
+      const { engine, boosting, flame, tearing, squeal, supersonic } = state;
+      if (engine || boosting || flame || tearing || squeal || supersonic) {
+        const up = { x: squeal ? 1 : 0, y: squeal ? 0 : 1, z: 0 };
+        const c = car({ boosting: boosting || flame, sliding: squeal, supersonic, up, speed: value('speed'), throttle: engine ? 1 : 0 });
+        voice.update(c, CENTER, value('rate'), { tear: tearing ? value('tear') : 0, flame: flame ? 1 : 0 });
       } else voice.silence();
       chain.crowdGate.to(state.crowd ? 1 : 0);
       crowd.update(value('threat'), 1 / 60);
@@ -116,7 +123,7 @@ for (const name of SOUND_NAMES) {
     playSound(name, { ctx, out: chain.arena, noise, random: Math.random, strength: value('strength'), pitch: slowPitch(value('rate')), length: slowLength(value('rate')) });
   });
 }
-for (const [to, key] of [['car', 'engine'], ['car', 'boosting'], ['car', 'sliding'], ['car', 'supersonic'], ['crowd', 'crowd']] as const) {
+for (const [to, key] of [['car', 'engine'], ['car', 'boosting'], ['car', 'flame'], ['car', 'tearing'], ['car', 'squeal'], ['car', 'supersonic'], ['crowd', 'crowd']] as const) {
   button(to, key, (b) => { state[key] = !state[key]; b.classList.toggle('on', state[key]); });
 }
 button('crowd', 'goal cheer', () => live!.crowd.react(1));
