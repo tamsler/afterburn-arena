@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { ArenaId } from '../../arenas';
 import { ARENA } from '../../sim/constants';
 import { GLSL } from '../palette';
-import { EDGE } from './parts';
+import { dice, EDGE } from './parts';
 import { REACT, type Reactions } from './reactions';
 
 const { goalHalfWidth: GW, goalHeight: GH, goalDepth: GD, goalCurve: R } = ARENA;
@@ -68,6 +68,48 @@ export function insideShape(): THREE.BufferGeometry {
   return g;
 }
 
+/** Cells along one side of the pattern of cracks, before it repeats. */
+const CELLS = 8;
+/**
+ * Straight cracks, as in ice: for each place the distance to the nearest border between cells around scattered points.
+ * The pattern never changes, so it is worked out once instead of for every pixel that is drawn.
+ */
+export function cracks(size = 384): THREE.DataTexture {
+  const rnd = dice(23);
+  // Points keep some distance from the border of their square, so that only direct neighbors matter.
+  const at = Array.from({ length: CELLS * CELLS }, () => [rnd(0.14, 0.86), rnd(0.14, 0.86)]);
+  const wrap = (i: number) => (i + CELLS) % CELLS;
+  const data = new Uint16Array(size * size);
+  const near = new Float64Array(50);
+  for (let py = 0; py < size; py++) for (let px = 0; px < size; px++) {
+    const [x, y] = [((px + 0.5) / size) * CELLS, ((py + 0.5) / size) * CELLS];
+    const [cx, cy] = [Math.floor(x), Math.floor(y)];
+    let first = Infinity, fx = 0, fy = 0, n = 0;
+    for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
+      const p = at[wrap(cy + j) * CELLS + wrap(cx + i)];
+      const [dx, dy] = [cx + i + p[0] - x, cy + j + p[1] - y];
+      near[n++] = dx;
+      near[n++] = dy;
+      const d = dx * dx + dy * dy;
+      if (d < first) { first = d; fx = dx; fy = dy; }
+    }
+    let border = 1;
+    for (let k = 0; k < n; k += 2) {
+      const [tx, ty] = [near[k] - fx, near[k + 1] - fy];
+      const long = Math.hypot(tx, ty);
+      if (long > 1e-6) border = Math.min(border, ((near[k] + fx) * tx + (near[k + 1] + fy) * ty) / (2 * long));
+    }
+    data[py * size + px] = THREE.DataUtils.toHalfFloat(Math.max(border, 0));
+  }
+  const t = new THREE.DataTexture(data, size, size, THREE.RedFormat, THREE.HalfFloatType);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.needsUpdate = true;
+  return t;
+}
+
 /** The number under which the shader knows the inside of each arena's goal. */
 export const INSIDES: Record<ArenaId, number> = { neon: 0, daylight: 1, dunes: 2, aurora: 3 };
 
@@ -78,7 +120,7 @@ export const INSIDES: Record<ArenaId, number> = { neon: 0, daylight: 1, dunes: 2
  */
 export const insideMaterial = (shared: Record<string, THREE.IUniform>, reactions: Reactions, look: THREE.IUniform<number>): THREE.ShaderMaterial => new THREE.ShaderMaterial({
   side: THREE.DoubleSide,
-  uniforms: { ...shared, ...reactions, uInside: look },
+  uniforms: { ...shared, ...reactions, uInside: look, uCracks: { value: cracks() } },
   vertexShader: /* glsl */ `
     uniform float uTime; uniform int uInside;
     ${REACT}
@@ -98,27 +140,9 @@ export const insideMaterial = (shared: Record<string, THREE.IUniform>, reactions
     }`,
   fragmentShader: /* glsl */ `${GLSL}
     ${REACT}
-    uniform float uExcite; uniform vec3 uFlash; uniform int uInside;
+    uniform float uExcite; uniform vec3 uFlash; uniform int uInside; uniform sampler2D uCracks;
     centroid varying vec2 vAt; centroid varying vec3 vIn; centroid varying float vSwell; centroid varying float vFar; flat varying int vEnd;
 
-    /** Distance to the nearest border between cells around scattered points: straight, like cracks in ice. */
-    float shatter(vec2 p) {
-      vec2 n = floor(p), f = fract(p), near = vec2(0.0), at = vec2(0.0);
-      float d = 8.0;
-      for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
-        vec2 g = vec2(float(i), float(j));
-        vec2 r = g + vec2(hash(n + g), hash(n + g + 31.7)) - f;
-        if (dot(r, r) < d) { d = dot(r, r); near = r; at = g; }
-      }
-      d = 8.0;
-      for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) {
-        vec2 g = at + vec2(float(i), float(j));
-        vec2 r = g + vec2(hash(n + g), hash(n + g + 31.7)) - f;
-        vec2 to = r - near;
-        if (dot(to, to) > 0.00001) d = min(d, dot(0.5 * (near + r), normalize(to)));
-      }
-      return d;
-    }
     /** Frames of light one behind the other, and hexagons at the end. */
     vec3 tunnel(vec3 team, float px) {
       float frame = gridLine(vIn.z - 0.75, 1.5, 0.05) * step(vIn.z, ${FLAT.toFixed(1)});
@@ -159,7 +183,7 @@ export const insideMaterial = (shared: Record<string, THREE.IUniform>, reactions
     }
     /** Black ice with cracks, lit from deep inside. The light of a goal runs through it. */
     vec3 ice(vec3 team, float px) {
-      float a = shatter(vAt * 0.42), b = shatter(vAt * 1.1 + 7.0);
+      float a = texture2D(uCracks, vAt * ${(0.42 / CELLS).toFixed(5)}).r, b = texture2D(uCracks, vAt * ${(1.1 / CELLS).toFixed(5)} + 0.4).r;
       float wide = 1.0 - smoothstep(0.012, 0.022 + px * 0.42, a);
       float thin = (1.0 - smoothstep(0.015, 0.03 + px * 1.1, b)) * (1.0 - smoothstep(0.1, 0.4, px));
       float crack = wide + 0.3 * thin + 0.5 * exp(-a * 9.0);

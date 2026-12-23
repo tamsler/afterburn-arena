@@ -4,7 +4,7 @@ import { iceCrown, SNOW } from '../src/render/goals/icecrown';
 import { neonGate } from '../src/render/goals/neongate';
 import { stadiumGoal } from '../src/render/goals/stadium';
 import { FIRES, sunGate } from '../src/render/goals/sungate';
-import { insideShape, LOOSE } from '../src/render/goals/inside';
+import { cracks, insideShape, LOOSE } from '../src/render/goals/inside';
 import { KINDS, mouthEdge } from '../src/render/goals/parts';
 import { danger, GoalReactions, SHOW } from '../src/render/goals/reactions';
 import { ARENA, BALL } from '../src/sim/constants';
@@ -104,6 +104,23 @@ describe('shape of the goals', () => {
       expect(Math.max(...waits)).toBeLessThan(SHOW / 2);
     }
     for (const { at: [x, y, z], wait } of SNOW) { expect(Math.abs(x)).toBeLessThan(14); expect(y).toBeGreaterThan(GH); expect(z).toBeGreaterThanOrEqual(0); expect(wait).toBeLessThan(SHOW / 2); }
+  });
+
+  it('has cracks in the ice that go on where the pattern repeats', () => {
+    const size = 96;
+    const data = [...cracks(size).image.data as Uint16Array].map((v) => THREE.DataUtils.fromHalfFloat(v));
+    expect(Math.min(...data)).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...data)).toBeLessThan(1);
+    // A few places lie on a crack, and most do not.
+    const on = data.filter((d) => d < 0.03).length / data.length;
+    expect(on).toBeGreaterThan(0.03);
+    expect(on).toBeLessThan(0.3);
+    // Neighbors differ by no more than they are apart, also across the seam.
+    const step = 8 / size + 0.01;
+    for (let i = 0; i < size; i++) {
+      expect(Math.abs(data[i * size] - data[i * size + size - 1])).toBeLessThan(step);
+      expect(Math.abs(data[i] - data[(size - 1) * size + i])).toBeLessThan(step);
+    }
   });
 
   it('burns its fires above the pylons', () => {
