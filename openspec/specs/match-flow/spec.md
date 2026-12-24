@@ -70,11 +70,19 @@ A match tied at the end of regulation SHALL go to overtime with no time limit, w
 - **THEN** the match ends immediately after the goal celebration and that team wins
 
 ### Requirement: Match statistics
-The game SHALL count goals, shots, saves and demolitions for each car.
+The game SHALL count goals, shots, saves and demolitions for each car. In a match, touches SHALL count as neither shots nor saves until the ball is 5 m from the center after a kickoff. If it is on its way into a goal by then, that SHALL count as one shot.
 
 #### Scenario: Viewing statistics
 - **WHEN** a match ends
 - **THEN** the results screen lists these numbers for every car
+
+#### Scenario: Duel at kickoff
+- **WHEN** both teams hit the ball at the center right after a kickoff
+- **THEN** none of these touches counts as a shot or a save
+
+#### Scenario: Shot straight from kickoff
+- **WHEN** the ball leaves the center toward a goal after a kickoff, and a defender stops it in front of the goal
+- **THEN** it counts as one shot and one save
 
 ### Requirement: Rematch
 The results screen SHALL let the player start a rematch with the same settings or return to the menu. A rematch between two people SHALL start when both have chosen it.

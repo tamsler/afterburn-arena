@@ -2,6 +2,12 @@
 
 Each version has its own section, newest first. The numbers are explained in [AGENTS.md](AGENTS.md).
 
+## 1.7.1
+
+Fairer numbers in the results.
+
+- When both cars hit the ball at kickoff, that no longer counts as a shot and a save. A ball that flies on toward the goal still counts as a shot.
+
 ## 1.7.0
 
 Play against someone else at home.

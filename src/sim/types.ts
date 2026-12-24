@@ -138,6 +138,8 @@ export interface MatchState {
   /** Last car of each team to touch the ball since the kickoff. */
   lastTouch: [number | null, number | null];
   lastTouchTeam: Team | null;
+  /** The ball has not yet left the middle since the kickoff, so nothing counts as a shot or a save. */
+  duel: boolean;
   /** Team whose goal the ball is currently heading into, if any. */
   threat: Team | null;
   /** Car credited with the current shot, so that a goal is not counted as a second shot. */

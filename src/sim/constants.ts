@@ -149,4 +149,6 @@ export const MATCH = {
   overtimeIntro: 2.2,
   goalBlastRadius: 26,
   goalBlastSpeed: 17,
+  /** Until the ball is this far from the center after a kickoff, touches are a duel for it, not shots or saves. */
+  kickoffRadius: 5,
 };

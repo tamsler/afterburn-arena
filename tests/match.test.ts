@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { FIELDS } from '../src/sim/arena';
+import { predictBall } from '../src/sim/ball';
 import { MATCH, TICK_RATE } from '../src/sim/constants';
 import { v3 } from '../src/sim/math';
 import { createMatch, endReplay } from '../src/sim/match';
@@ -177,6 +179,66 @@ describe('statistics', () => {
     put(m, 0, v3(0, 0.29, 17), v3(0, 0, 1), v3(0, 1, 0), v3(0, 0, 14));
     run(m, 0.3);
     expect(m.stats[0].shots).toBe(2);
+  });
+
+  /** Just before the first touch of a kickoff. Alone, blue sends the ball into the goal, because it is rolling that way already. */
+  const kickoff = (blue: number, orange?: number) => {
+    const m = createMatch();
+    m.phase = 'play';
+    m.timer = 0;
+    put(m, 0, v3(0, 0.29, -3), v3(0, 0, 1), v3(0, 1, 0), v3(0, 0, blue));
+    if (orange === undefined) {
+      m.ball.vel = v3(0, 0, 8);
+      put(m, 1, v3(-30, 0.29, 42), v3(0, 0, -1));
+    } else put(m, 1, v3(0, 0.29, 4), v3(0, 0, -1), v3(0, 1, 0), v3(0, 0, -orange));
+    return m;
+  };
+  it('counts neither a shot nor a save when both cars meet the ball at kickoff', () => {
+    const m = kickoff(20, 20);
+    const ev = run(m, 0.3);
+    expect(new Set(ev.flatMap((e) => (e.type === 'hit' ? [e.car] : [])))).toEqual(new Set([0, 1]));
+    expect(ev.some((e) => e.type === 'shot' || e.type === 'save')).toBe(false);
+    expect(m.stats.map((s) => s.shots + s.saves)).toEqual([0, 0]);
+  });
+  it('counts one shot when the ball leaves the middle toward a goal, and a save that stops it there', () => {
+    const m = kickoff(23);
+    const ev = run(m, 1, {}, (e) => e.some((x) => x.type === 'shot'));
+    expect(ev.at(-1)).toMatchObject({ type: 'shot', car: 0 });
+    expect(Math.hypot(m.ball.pos.x, m.ball.pos.z)).toBeGreaterThan(MATCH.kickoffRadius);
+    expect(m.stats[0].shots).toBe(1);
+    put(m, 1, v3(m.ball.pos.x, 0.29, m.ball.pos.z + 5), v3(0, 0, -1), v3(0, 1, 0), v3(0, 0, -15));
+    m.ball.pos.y = 0.93; m.ball.vel.y = 0;
+    run(m, 0.4, {}, (e) => e.some((x) => x.type === 'save'));
+    expect(m.stats[1].saves).toBe(1);
+    expect(m.stats[0].shots).toBe(1);
+  });
+  it('counts a slower shot that only comes within reach of the goal on its way out of the middle', () => {
+    const m = kickoff(20);
+    // Blue has just touched the ball, which was still too far from the goal to be a shot.
+    put(m, 0, v3(-30, 0.29, -42), v3(0, 0, 1));
+    m.lastTouch = [0, null];
+    m.lastTouchTeam = 0;
+    m.ball.vel = v3(0, 0, 24);
+    m.ball.spin = v3(24 / 0.93, 0, 0);
+    const heading = () => predictBall(m.ball, FIELDS.standard, 2.5, 600).goal;
+    expect(heading()).toBeNull();
+    const ev = run(m, 1, {}, () => !m.duel);
+    expect(heading()).toBe(1);
+    expect(ev.at(-1)).toMatchObject({ type: 'shot', car: 0 });
+    expect(m.threat).toBe(1);
+  });
+  it('counts one shot for a goal straight from kickoff', () => {
+    const m = kickoff(23);
+    run(m, 5, {}, (e) => e.some((x) => x.type === 'goal'));
+    expect(m.stats[0]).toMatchObject({ goals: 1, shots: 1 });
+  });
+  it('counts from the first touch in practice, where there is no kickoff', () => {
+    const m = createMatch({ practice: true });
+    m.ball.vel = v3(0, 0, 8);
+    put(m, 0, v3(0, 0.29, -3), v3(0, 0, 1), v3(0, 1, 0), v3(0, 0, 23));
+    const ev = run(m, 0.3, {}, (e) => e.some((x) => x.type === 'shot'));
+    expect(ev.at(-1)).toMatchObject({ type: 'shot', car: 0 });
+    expect(Math.hypot(m.ball.pos.x, m.ball.pos.z)).toBeLessThan(MATCH.kickoffRadius);
   });
 });
 

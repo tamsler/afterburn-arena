@@ -25,10 +25,10 @@ export function createMatch(config: Partial<MatchConfig> = {}): MatchState {
     config: full, tick: 0, rng: full.seed | 0, phase: 'countdown', timer: MATCH.countdown,
     clock: full.duration, overtime: false, score: [0, 0], cars, ball: createBall(), pads: createPads(full.size),
     stats: cars.map(() => ({ goals: 0, shots: 0, saves: 0, demos: 0 })),
-    lastTouch: [null, null], lastTouchTeam: null, threat: null, shooter: null, lastGoal: null, winner: null,
+    lastTouch: [null, null], lastTouchTeam: null, duel: false, threat: null, shooter: null, lastGoal: null, winner: null,
   };
   setKickoff(m);
-  if (full.practice) { m.phase = 'play'; m.timer = 0; }
+  if (full.practice) { m.phase = 'play'; m.timer = 0; m.duel = false; }
   return m;
 }
 
@@ -37,6 +37,7 @@ function setKickoff(m: MatchState): void {
   for (const p of m.pads) p.cooldown = 0;
   m.lastTouch = [null, null];
   m.lastTouchTeam = null;
+  m.duel = true;
   m.threat = null;
   m.shooter = null;
   const spots = KICKOFFS.map((spot) => ({ spot, key: nextRandom(m) })).sort((a, b) => a.key - b.key);
@@ -116,9 +117,13 @@ function scoreGoal(m: MatchState, conceding: Team, events: SimEvent[]): void {
   }
 }
 
+/** The team whose goal the ball will soon be in if nobody touches it, if any. */
+const headingSoon = (m: MatchState): Team | null => predictBall(m.ball, FIELDS[m.config.size], 2.5, 600).goal;
+
 /** Work out whether a touch was a shot or a save by looking at where the ball now goes. */
 function judgeTouch(m: MatchState, car: CarState, events: SimEvent[]): void {
-  const heading = predictBall(m.ball, FIELDS[m.config.size], 2.5, 600).goal;
+  if (m.duel) return;
+  const heading = headingSoon(m);
   if (m.threat === car.team && heading !== car.team && m.lastTouchTeam !== car.team) {
     m.stats[car.id].saves++;
     events.push({ type: 'save', car: car.id });
@@ -134,6 +139,17 @@ function judgeTouch(m: MatchState, car: CarState, events: SimEvent[]): void {
     m.shooter = null;
   }
   m.threat = heading;
+}
+
+/** The ball gets away from the middle after a kickoff. If it is on its way into a goal, that is the first shot. */
+function endDuel(m: MatchState, events: SimEvent[]): void {
+  m.duel = false;
+  m.threat = headingSoon(m);
+  if (m.threat === null) return;
+  m.shooter = m.lastTouch[other(m.threat)];
+  if (m.shooter === null) return;
+  m.stats[m.shooter].shots++;
+  events.push({ type: 'shot', car: m.shooter });
 }
 
 function demolish(m: MatchState, id: number, by: number, events: SimEvent[]): void {
@@ -205,6 +221,7 @@ function simulate(m: MatchState, inputs: ControlInput[], events: SimEvent[]): vo
   if (contact && contact.strength > 1.5) {
     events.push({ type: 'bounce', strength: contact.strength, pos: contact.pos, normal: contact.normal });
   }
+  if (m.duel && Math.hypot(m.ball.pos.x, m.ball.pos.z) > MATCH.kickoffRadius) endDuel(m, events);
   for (const c of m.cars) {
     if (c.demolished || !carBall(c, m.ball, events)) continue;
     judgeTouch(m, c, events);
