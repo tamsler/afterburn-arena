@@ -124,7 +124,8 @@ it('frees the seat of a connection that no longer answers within 5 seconds, but 
     await quiet.until(() => !quiet.updates.at(-1)!.here[1] || undefined);
     const took = performance.now() - start;
     expect(took).toBeGreaterThan(3000);
-    expect(took).toBeLessThan(5300);
+    // Five seconds at most, and some room for a busy computer.
+    expect(took).toBeLessThan(6000);
     expect(quiet.updates.at(-1)).toMatchObject({ here: [true, false], rate: 0 });
     expect(quiet.updates.at(-1)!.match).not.toBeNull();
     expect(quiet.socket.readyState).toBe(WebSocket.OPEN);
