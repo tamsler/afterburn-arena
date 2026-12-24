@@ -49,6 +49,8 @@ const both = async (blue: Page, orange: Page, url: string) => {
   await choose(orange);
   await Promise.all([playing(blue), playing(orange)]);
 };
+/** Until a menu that has come up during play takes keys and clicks. */
+const usable = (page: Page) => page.waitForFunction(() => performance.now() > (window.game as unknown as { menu: { guarded: number } }).menu.guarded);
 const kickedOff = (page: Page) => page.waitForFunction(() => window.game.match.phase === 'play', null, { timeout: 15_000 });
 
 /** As when another tab comes to the front: no more frames, and no sound. `comeBack` ends it. */
@@ -125,6 +127,7 @@ test.describe('a short match', () => {
     await expect(page.locator('tbody th')).toHaveText(['You', 'Opponent']);
     await expect(other.locator('tbody th')).toHaveText(['Opponent', 'You']);
     // A rematch needs both.
+    await usable(other);
     await other.getByRole('button', { name: 'Rematch' }).click();
     await expect(other.getByRole('button', { name: 'Rematch' })).toContainText('Waiting for opponent');
     await expect(page.getByRole('button', { name: 'Rematch' })).toContainText('Opponent is ready');
@@ -154,6 +157,7 @@ test.describe('a short match', () => {
     await hide(page);
     for (const key of ['KeyW', 'KeyJ']) await other.keyboard.down(key);
     await expect(other.getByRole('heading', { name: 'Victory' })).toBeVisible({ timeout: 40_000 });
+    await usable(other);
     await other.getByRole('button', { name: 'Main menu' }).click();
     await other.waitForFunction(() => window.game.mode === 'menu');
     await page.waitForTimeout(300);
@@ -206,10 +210,15 @@ test('a menu that the other player opens or closes takes no key that was meant f
     return true;
   }, [screen, code], { polling: 'raf' });
   const jump = tapAt('pause', 'Space');
+  const click = page.waitForFunction(() => {
+    if ((window.game as unknown as { menu: { screen: string } }).menu.screen !== 'pause') return false;
+    document.querySelector<HTMLElement>('[data-row="0"]')!.click();
+    return true;
+  }, null, { polling: 'raf' });
   await page.keyboard.down('KeyW');
   await other.waitForFunction(() => window.game.match.cars[0].throttle === 1);
   await other.keyboard.press('Escape');
-  await jump;
+  await Promise.all([jump, click]);
   // Pressing it again without letting go is how a held key repeats, which would go up from Resume to the last row.
   for (let i = 0; i < 9; i++) { await page.waitForTimeout(100); await page.keyboard.down('KeyW'); }
   await expect(page.getByRole('heading', { name: 'Paused' })).toBeVisible();
@@ -289,6 +298,8 @@ test('a player who reloads gets their car back, and the other one waits', async 
   }));
   // Whoever is left can leave as well, and play on their own.
   await open(page, server.url);
+  await expect(other.getByRole('heading', { name: 'The other player left' })).toBeVisible();
+  await usable(other);
   await other.getByRole('button', { name: 'Main menu' }).click();
   await other.getByRole('button', { name: 'Play', exact: true }).click();
   await other.waitForFunction(() => window.game.mode === 'match' && !window.game.lan && window.game.player === 0);

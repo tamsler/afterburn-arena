@@ -136,6 +136,8 @@ export class Menu {
     root.addEventListener('click', (e) => {
       const i = this.rowAt(e.target);
       if (i === null) return;
+      // The mouse boosts as well. A result can be clicked at once, as it does not depend on another player.
+      if ((this.screen === 'pause' || this.screen === 'lan') && performance.now() < this.guarded) return;
       this.index = i;
       if (this.rows[i].action) {
         const column = this.columnAt(e.target);
