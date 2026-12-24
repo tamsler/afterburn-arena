@@ -140,8 +140,12 @@ When a player leaves or their connection is lost, the match SHALL wait and tell 
 The server SHALL offer nothing but the game and the match, SHALL accept only controls and choices that the game itself allows, and SHALL refuse connections from pages of other websites.
 
 #### Scenario: Invalid message
-- **WHEN** a connection sends something that is damaged, too large or out of range
+- **WHEN** a connection sends something that is damaged or out of range
 - **THEN** the match goes on undisturbed, and no car does what a player could not do
+
+#### Scenario: Message that is too large
+- **WHEN** a connection sends more at once than the game ever does
+- **THEN** only that connection is closed, and if it belonged to a player, the match waits as when a player leaves
 
 #### Scenario: Another website
 - **WHEN** a page of another website tries to connect to the server

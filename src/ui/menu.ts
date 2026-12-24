@@ -88,7 +88,7 @@ const SIZE_TRAINING = 'Training always uses the Standard size.';
 /** Only for the mouse: a key pressed on it would also choose the row in focus. */
 const VERSION_LINK = `<a class="version" href="${NOTES_URL}" target="_blank" rel="noopener" tabindex="-1" title="What is new${COMMIT && ` (build ${COMMIT})`}">v${VERSION}</a>`;
 
-/** Milliseconds for which a screen that comes up in the middle of play ignores the keys for confirming and going back. */
+/** Milliseconds for which a screen that comes up in the middle of play ignores all keys. */
 const GUARD = 600;
 
 /** All full-screen menus. Works the same with mouse, keyboard and gamepad. */
@@ -98,8 +98,10 @@ export class Menu {
   private index = 0;
   private parent: Screen = 'main';
   private results = '';
-  /** Until this time, nothing can be confirmed or closed. */
+  /** Until this time, keys do nothing. */
   private guarded = 0;
+  /** No key has been pressed anew since then, so one that repeats is still held from driving. */
+  private driving = false;
   /** The column of the controls table in focus. */
   private column: Device = 'keyboard';
   /** A control is being chosen, so nothing else in the menu reacts. */
@@ -177,6 +179,7 @@ export class Menu {
     if (screen === 'main' || screen === 'pause') this.parent = screen;
     this.screen = screen;
     this.guarded = sudden ? performance.now() + GUARD : 0;
+    this.driving = sudden;
     this.index = 0;
     this.sure = false;
     this.column = this.device;
@@ -495,8 +498,9 @@ export class Menu {
     if (this.waiting) return true;
     // Holding a key moves through a menu, but must not choose anything.
     if (repeat && (k === 'confirm' || k === 'back')) return true;
-    // The keys for jumping and boosting may be the same, and a press meant for the car must not choose anything.
-    if ((k === 'confirm' || k === 'back') && performance.now() < this.guarded) return true;
+    // Driving uses the same keys, and one that is meant for the car must not do anything here.
+    if (performance.now() < this.guarded || (repeat && this.driving)) return true;
+    this.driving = false;
     const row = this.rows[this.index];
     if (k === 'up') this.move(-1);
     if (k === 'down') this.move(1);

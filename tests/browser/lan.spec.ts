@@ -206,10 +206,18 @@ test('a menu that the other player opens or closes takes no key that was meant f
     return true;
   }, [screen, code], { polling: 'raf' });
   const jump = tapAt('pause', 'Space');
+  await page.keyboard.down('KeyW');
+  await other.waitForFunction(() => window.game.match.cars[0].throttle === 1);
   await other.keyboard.press('Escape');
   await jump;
-  await page.waitForTimeout(700);
+  // Pressing it again without letting go is how a held key repeats, which would go up from Resume to the last row.
+  for (let i = 0; i < 9; i++) { await page.waitForTimeout(100); await page.keyboard.down('KeyW'); }
   await expect(page.getByRole('heading', { name: 'Paused' })).toBeVisible();
+  await expect(page.locator('.rows .focus')).toHaveText('Resume');
+  await page.keyboard.up('KeyW');
+  // Keys pressed anew work as in any menu.
+  await page.keyboard.press('ArrowDown');
+  await expect(page.locator('.rows .focus')).toHaveText('Settings');
 
   // The match goes on while this player is choosing another key.
   await page.getByRole('button', { name: 'Controls' }).click();
