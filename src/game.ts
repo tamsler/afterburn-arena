@@ -4,7 +4,7 @@ import { loadBests, recordBest } from './bests';
 import { Bots } from './bots/bots';
 import { Bindings, CONTROLS_KEY } from './input/bindings';
 import { Input, type MenuKey } from './input/input';
-import { FixedLoop } from './loop';
+import { FixedLoop, SlowMotion } from './loop';
 import { FreePlay } from './practice/free';
 import type { AnyEvent, Practice } from './practice/practice';
 import { botLook, LOOK_KEYS, type Look } from './looks';
@@ -44,7 +44,7 @@ export class Game {
   private prev!: Frame;
   private next!: Frame;
   private time = 0;
-  private slow = 0;
+  private readonly slow = new SlowMotion();
   private replays = 0;
   /** Set while the player chooses the look of their car. The match behind the menu waits meanwhile. */
   private preview: Preview | null = null;
@@ -160,7 +160,7 @@ export class Game {
     this.inputs = match.cars.map(() => neutralInput());
     this.paused = false;
     this.playback = null;
-    this.slow = 0;
+    this.slow.stop();
     this.time = 0;
     // A pause before the first frame must not bring back a frame of the last match, with its other cars.
     this.lastFrame = this.lastPose = null;
@@ -291,9 +291,7 @@ export class Game {
     if (this.playback) { this.showReplay(elapsed); return; }
     if (this.preview) { this.showPreview(elapsed); return; }
 
-    // A moment of slow motion when a goal goes in.
-    this.slow = Math.max(0, this.slow - elapsed);
-    const rate = 1 - 0.72 * smoothstep(0, 0.5, this.slow);
+    const rate = this.slow.advance(elapsed);
     const dt = elapsed * rate;
     const events: AnyEvent[] = [];
     const blend = this.loop.advance(dt, () => {
@@ -361,7 +359,7 @@ export class Game {
         this.sound.cut();
         hud.hideCall();
         this.prev = this.next;
-        this.slow = 0;
+        this.slow.stop();
         return;
       case 'ball': this.world.clearBallTrail(); this.prev = this.next; return;
       case 'made': case 'missed': this.showTry(e); return;
@@ -391,7 +389,7 @@ export class Game {
       }
       case 'goal': {
         const { team, scorer, ownGoal, speed } = e.info;
-        this.slow = 0.75;
+        this.slow.start();
         if (this.practice) {
           // In training the result of the try says it all.
           if (this.practice instanceof FreePlay) hud.call('Goal', `${Math.round(speed * 3.6)} km/h`, TEAM_CSS[team], 1.6);

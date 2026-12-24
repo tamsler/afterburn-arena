@@ -4,10 +4,10 @@ All work on this change happens on its own branch, `add-lan-play`, created from 
 
 ## 1. The server runs a match
 
-- [ ] 1.1 Add `ws` and its types as development dependencies, and `src/lan/messages.ts` with the messages, their version and checks, and verify with tests that damaged, too large and out-of-range messages are refused and that a state sent as JSON goes on identically at both arena sizes
-- [ ] 1.2 Move slow motion after a goal to `src/loop.ts`, and verify that all existing tests pass with unchanged expectations
-- [ ] 1.3 Add `src/lan/room.ts` with two seats, controls with a count of jumps, the match and what is sent after every second step, extend `tests/purity.test.ts` to check it and `messages.ts` with the imports they need, and verify with tests that a match runs from kickoff to result, that a short tap jumps once, that both seats are treated the same, and that a third one is refused
-- [ ] 1.4 Add `src/lan/host.ts` and the command `pnpm host`, and verify with a test over real sockets that two connections get the same match at 120 steps per second, that a foreign origin is refused, that another port is used when the usual one is taken, and that all addresses are printed
+- [x] 1.1 Add `ws` and its types as development dependencies, and `src/lan/messages.ts` with the messages, their version and checks, and verify with tests that damaged, too large and out-of-range messages are refused and that a state sent as JSON goes on identically at both arena sizes
+- [x] 1.2 Move slow motion after a goal to `src/loop.ts`, and verify that all existing tests pass with unchanged expectations
+- [x] 1.3 Add `src/lan/room.ts` with two seats, controls with a count of jumps, the match and what is sent after every second step, extend `tests/purity.test.ts` to check it and `messages.ts` with the imports they need, and verify with tests that a match runs from kickoff to result, that a short tap jumps once, that both seats are treated the same, and that a third one is refused
+- [x] 1.4 Add `src/lan/host.ts` and the command `pnpm host`, and verify with a test over real sockets that two connections get the same match at 120 steps per second, that a foreign origin is refused, that another port is used when the usual one is taken, and that all addresses are printed
 
 ## 2. Two people can drive
 

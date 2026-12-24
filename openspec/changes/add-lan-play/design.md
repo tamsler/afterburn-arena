@@ -54,9 +54,11 @@ WebRTC can send without waiting for lost packets, which helps on a bad network. 
 | `messages.ts` | Types and version of the messages, and checks for what arrives. |
 | `room.ts` | Seats, match, pauses, rematch. It is told the time and the seed, and has no sockets, timers or clock. |
 | `host.ts` | Files, sockets, timer and printed addresses, for Node only. |
-| `client.ts` | The connection in the browser, and which moment to draw. |
+| `main.ts` | What `pnpm host` runs: starts the server and prints the addresses. |
+| `timeline.ts` | Which moment a page draws, and which events it shows. Like the room, it is told how much time has passed. |
+| `client.ts` | The connection in the browser. |
 
-`tests/purity.test.ts` checks whole folders and allows imports only from the same folder and `src/sim`. It gets an entry for `messages.ts` and `room.ts` alone, which may also import `src/loop.ts`, `src/looks.ts` and `src/input/latch.ts`. These three do not use the browser.
+`tests/purity.test.ts` checks whole folders and allows imports only from the same folder and `src/sim`. It gets an entry for `messages.ts` and `room.ts` alone, which may also import `src/loop.ts`, `src/looks.ts`, `src/settings.ts` and `src/input/latch.ts`. The settings are only used for their lists of valid choices.
 
 ### Controls are sent as they are, jumps as a count
 
@@ -79,14 +81,14 @@ Time on a page is counted in the steps of the room, and it advances at the rate 
 - The page corrects its estimate gently, so that time neither jumps nor runs backward.
 - Events happen when their step is drawn, not when they arrive, so that sound and effects fit the picture.
 - After a gap of more than a quarter of a second, the page goes straight to the newest update and drops the events in between. A hidden page goes on receiving updates and keeps only the newest.
-- Updates that contain a kickoff or a respawn are not blended with the one before.
+- An update that contains a kickoff is not blended with the one before. A respawn needs no rule, because `blendFrames` does not blend a car that has just come back.
 - Whatever must not be missed, such as the score, the result and a pause, is read from the state and not from events.
 
 With 10 ms to the host and back, the time from a key to the picture is estimated at about 85 to 90 ms on average at 60 frames per second: waiting for the next frame and the next step, the way there and back, 50 ms, and drawing. That is close to the limit of 100 ms in the spec. A local match has about 25 to 30 ms by the same estimate. Both are measured in task 2.4, and the first playtest decides whether it is good enough. Sending every step would allow a delay of about 42 ms for twice the bandwidth.
 
 ### Slow motion comes from the server
 
-The function that slows down time after a goal moves from `src/game.ts` to `src/loop.ts`. The server applies it to its own steps. A page uses the rate that belongs to the step it draws, for its own time as well as for sound and effects.
+The function that slows down time after a goal moves from `src/game.ts` to `src/loop.ts`. The server applies it to its own steps. A page uses the rate of the newest update, for its own time as well as for sound and effects. It therefore slows down six steps, less than 0.2 seconds, before the ball is seen crossing the line. Waiting for that moment would shorten the distance to the newest step to less than what one update takes in slow motion, and the picture would stutter.
 
 ### Noticing a lost connection
 

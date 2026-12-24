@@ -1,4 +1,5 @@
 import { DT } from './sim/constants';
+import { smoothstep } from './sim/math';
 
 /** Turns uneven display frames into fixed simulation steps. */
 export class FixedLoop {
@@ -18,4 +19,18 @@ export class FixedLoop {
   }
 
   reset(): void { this.owed = 0; }
+}
+
+/** A moment of slow motion when a goal goes in. */
+export class SlowMotion {
+  private left = 0;
+
+  start(): void { this.left = 0.75; }
+  stop(): void { this.left = 0; }
+
+  /** Let `elapsed` seconds pass, and return how fast game time runs now, up to 1. */
+  advance(elapsed: number): number {
+    this.left = Math.max(0, this.left - elapsed);
+    return 1 - 0.72 * smoothstep(0, 0.5, this.left);
+  }
 }

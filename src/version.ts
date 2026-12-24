@@ -7,3 +7,5 @@ export const VERSION: string = __VERSION__;
 export const COMMIT: string = __COMMIT__;
 /** What is new in this version. */
 export const NOTES_URL = `https://github.com/tamsler/afterburn-arena/releases/tag/v${VERSION}`;
+/** Tells apart builds, so that a page and a server only play together if they were built together. */
+export const BUILD = `${VERSION} ${COMMIT}`;

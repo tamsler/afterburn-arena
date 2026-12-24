@@ -2,13 +2,24 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 
+const BROWSER = /Math\.random|Date\b|performance\.|\bwindow\b|\bdocument\b|navigator|requestAnimationFrame/;
+const read = (file: string) => {
+  const code = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  return { code, imports: [...code.matchAll(/(?:from|import)\s*\(?\s*['"`]([^'"`]+)['"`]/g)].map((m) => m[1]) };
+};
+
 /** The simulation, bots and practice rules must be able to run on a server, so they may not touch the browser. */
 it.each(['src/sim', 'src/bots', 'src/practice'])('%s has no rendering, browser, clock or unseeded randomness', (dir) => {
   for (const file of readdirSync(dir)) {
-    const code = readFileSync(join(dir, file), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
-    for (const [, from] of code.matchAll(/(?:from|import)\s*\(?\s*['"`]([^'"`]+)['"`]/g)) {
-      expect(from, `${file} imports ${from}`).toMatch(dir === 'src/sim' ? /^\.\// : /^\.\/|^\.\.\/sim\//);
-    }
-    expect(code, file).not.toMatch(/Math\.random|Date\b|performance\.|\bwindow\b|\bdocument\b|navigator|requestAnimationFrame/);
+    const { code, imports } = read(join(dir, file));
+    for (const from of imports) expect(from, `${file} imports ${from}`).toMatch(dir === 'src/sim' ? /^\.\// : /^\.\/|^\.\.\/sim\//);
+    expect(code, file).not.toMatch(BROWSER);
   }
+});
+
+/** What the server of a match between two people is made of, apart from its sockets and its timer. */
+it.each(['src/lan/room.ts', 'src/lan/messages.ts', 'src/loop.ts', 'src/looks.ts', 'src/input/latch.ts'])('%s has no rendering, browser, clock or unseeded randomness', (file) => {
+  const { code, imports } = read(file);
+  for (const from of imports) expect(from).toMatch(/^\.\/(messages|sim\/\w+)$|^\.\.\/(sim\/\w+|loop|looks|settings|input\/latch)$/);
+  expect(code).not.toMatch(BROWSER);
 });
