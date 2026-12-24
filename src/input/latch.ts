@@ -4,11 +4,14 @@
  * frame, and is never seen twice.
  */
 export class PressLatch {
+  /** All presses so far. */
+  presses = 0;
+  /** The button is down. */
+  held = false;
   private pending = 0;
-  private held = false;
   private last = false;
 
-  press(): void { this.pending = Math.min(this.pending + 1, 2); this.held = true; }
+  press(): void { this.presses++; this.pending = Math.min(this.pending + 1, 2); this.held = true; }
   release(): void { this.held = false; }
   clear(): void { this.pending = 0; this.held = false; this.last = false; }
 

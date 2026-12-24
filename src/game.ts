@@ -4,6 +4,7 @@ import { loadBests, recordBest } from './bests';
 import { Bots } from './bots/bots';
 import { Bindings, CONTROLS_KEY } from './input/bindings';
 import { Input, type MenuKey } from './input/input';
+import { LanClient } from './lan/client';
 import { FixedLoop, SlowMotion } from './loop';
 import { FreePlay } from './practice/free';
 import type { AnyEvent, Practice } from './practice/practice';
@@ -19,16 +20,19 @@ import { Playback, Recorder } from './replay/replay';
 import { saveSettings, type Settings } from './settings';
 import { DT } from './sim/constants';
 import { smoothstep } from './sim/math';
+import { LAN } from './version';
 import { createCar } from './sim/car';
 import { createMatch, endReplay, stepMatch } from './sim/match';
 import { neutralInput, other, type ControlInput, type MatchState } from './sim/types';
 import { Hud, type Kind } from './ui/hud';
 import { Menu } from './ui/menu';
 
-const PLAYER = 0;
 /** Stands in for the camera before the first frame of a match, when only sounds without a place can play. */
 const NOWHERE: CameraPose = { pos: { x: 0, y: 5, z: 0 }, look: { x: 0, y: 5, z: 1 }, up: { x: 0, y: 1, z: 0 }, fov: 90 };
 const BOT_NAMES = ['Rivet', 'Comet', 'Sprocket', 'Nova', 'Dynamo', 'Gasket', 'Pixel', 'Torque', 'Ember', 'Zigzag', 'Mango', 'Static'];
+
+/** What a frame shows: how fast time runs, how much of it has passed, how far to blend, and what has happened. */
+interface Moment { rate: number; dt: number; blend: number; events: AnyEvent[] }
 
 export class Game {
   mode: 'menu' | 'match' | 'practice' = 'menu';
@@ -37,6 +41,10 @@ export class Game {
   private readonly bests = loadBests();
   match!: MatchState;
   paused = false;
+  /** The player's car. */
+  player = 0;
+  /** The connection to a match between two people, which runs on a server. */
+  lan: LanClient | null = null;
   playback: Playback | null = null;
   private bots!: Bots;
   private names: string[] = [];
@@ -48,7 +56,7 @@ export class Game {
   private replays = 0;
   /** Set while the player chooses the look of their car. The match behind the menu waits meanwhile. */
   private preview: Preview | null = null;
-  private readonly model = createCar(PLAYER, 0);
+  private readonly model = createCar(0, 0);
   private replayCamera: ReplayCamera | null = null;
   private last = 0;
   private readonly loop = new FixedLoop();
@@ -70,6 +78,7 @@ export class Game {
     this.hud = new Hud(hud, this.bindings);
     this.menu = new Menu(menu, settings, this.bests, this.bindings, {
       play: () => this.start(),
+      together: () => this.together(),
       free: () => this.startPractice('free'),
       train: (pack) => this.startPractice(pack),
       packs: () => { this.toMenu(); this.menu.open('training'); },
@@ -90,7 +99,7 @@ export class Game {
       padPress: () => this.sound.unlock(),
       menu: (key: MenuKey, repeat) => this.menu.key(key, repeat),
       device: (d) => { this.hud.setDevice(d); this.menu.setDevice(d); },
-      blur: () => this.pause(),
+      blur: () => { if (this.playing) this.lan!.control(null); else this.pause(); },
       skip: () => { if (this.playback && !this.paused) this.finishReplay(); },
     });
     // Sent only to the other tabs of the game when one of them saves.
@@ -109,7 +118,35 @@ export class Game {
     this.setup(createMatch({ teamSize: 2, seed: Math.floor(Math.random() * 1e9), duration: 3600, size: this.settings.size }), true);
   }
 
+  /** In a match between two people. */
+  private get playing(): boolean { return !!this.lan && this.mode === 'match'; }
+
+  /** Join the match on the server that this page came from. The bots play on behind the menu until it begins. */
+  private together(): void {
+    // Keeps everything behind this out of the public build.
+    if (!LAN) return;
+    const { minutes, size } = this.settings;
+    this.lan = new LanClient({ look: this.look, minutes, size }, () => this.lanChanged());
+    this.lanChanged();
+  }
+
+  private lanChanged(): void {
+    const lan = this.lan;
+    if (!lan) return;
+    // A result stays on screen when the other player leaves.
+    if (this.playing && this.match.phase === 'over' && lan.state !== 'lost') return;
+    if (lan.state !== 'playing') { this.menu.showLan(lan.state, lan.addresses); return; }
+    if (this.playing) { if (this.menu.screen === 'lan') this.resume(); return; }
+    this.mode = 'match';
+    this.practice = null;
+    this.setup(lan.timeline.newest.match, false, lan.seat);
+    this.enter('match');
+    this.menu.kind = 'lan';
+  }
+
   private toMenu(): void {
+    this.lan?.close();
+    this.lan = null;
     this.mode = 'menu';
     this.practice = null;
     this.startBackdrop();
@@ -143,20 +180,23 @@ export class Game {
   private enter(kind: Kind): void {
     this.menu.kind = kind;
     this.menu.close();
-    this.hud.start(this.match, this.names, PLAYER, kind);
+    this.hud.start(this.match, this.names, this.player, kind);
     this.hud.show(true);
     this.remindSound();
     this.chase.ballCam = true;
     this.input.clear();
   }
 
-  private setup(match: MatchState, allBots: boolean): void {
+  private setup(match: MatchState, allBots: boolean, player = 0): void {
+    const { lan } = this;
+    const people = !!lan && !allBots;
     this.match = match;
-    const seats = match.cars.filter((c) => allBots || c.id !== PLAYER)
+    this.player = player;
+    const seats = match.cars.filter((c) => allBots || (!people && c.id !== player))
       .map((c) => ({ id: c.id, difficulty: allBots ? 'ace' as const : this.settings.difficulty }));
     this.bots = new Bots(seats, match.config.seed);
     const pool = [...BOT_NAMES].sort(() => Math.random() - 0.5);
-    this.names = match.cars.map((c) => (c.id === PLAYER && !allBots ? 'You' : pool[c.id]));
+    this.names = match.cars.map((c) => (c.id === player && !allBots ? 'You' : people ? 'Opponent' : pool[c.id]));
     this.inputs = match.cars.map(() => neutralInput());
     this.paused = false;
     this.playback = null;
@@ -169,7 +209,7 @@ export class Game {
     this.recorder.clear();
     this.loop.reset();
     this.world.setSize(match.config.size);
-    this.world.setCars(match.cars.map((c) => ({ team: c.team, look: c.id === PLAYER && !allBots ? this.look : botLook(c.id, c.team) })));
+    this.world.setCars(match.cars.map((c) => ({ team: c.team, look: people ? lan.looks[c.team] : c.id === player && !allBots ? this.look : botLook(c.id, c.team) })));
     this.prev = this.next = takeFrame(match, 0);
     this.chase.snap();
   }
@@ -183,7 +223,7 @@ export class Game {
   private openPreview(): void {
     if (this.preview) return;
     this.preview = new Preview();
-    this.world.setLook(PLAYER, this.look);
+    this.world.setLook(this.player, this.look);
   }
 
   /** Give the car back to the bots, and carry on with their match where it stopped. */
@@ -192,7 +232,7 @@ export class Game {
     this.preview = null;
     this.world.clearEffects();
     this.world.calm();
-    this.world.setLook(PLAYER, botLook(PLAYER, this.match.cars[PLAYER].team));
+    this.world.setLook(this.player, botLook(this.player, this.match.cars[this.player].team));
     this.prev = this.next = takeFrame(this.match, this.time);
     this.loop.reset();
   }
@@ -200,7 +240,7 @@ export class Game {
   private changeLook(key: keyof Settings): void {
     const part = LOOK_KEYS.find((k) => k === key);
     if (!this.preview || !part) return;
-    this.world.setLook(PLAYER, this.look);
+    this.world.setLook(this.player, this.look);
     this.preview.changed(part);
   }
 
@@ -217,6 +257,7 @@ export class Game {
   private pause(): void {
     // A result on screen is a menu already.
     if (this.mode === 'menu' || this.paused || this.menu.screen) return;
+    if (this.lan) { this.menu.open('pause'); return; }
     this.paused = true;
     this.fovAtPause = this.settings.fov;
     this.menu.open('pause');
@@ -259,7 +300,7 @@ export class Game {
   private scene(frame: Frame, pose: CameraPose, rate: number, dt: number): Scene {
     const { phase } = this.match;
     return {
-      frame, ear: pose, rate, dt, player: PLAYER, soil: this.world.soil,
+      frame, ear: pose, rate, dt, player: this.player, soil: this.world.soil,
       show: this.playback ? 'replay' : this.mode === 'menu' ? 'menu' : 'live',
       still: !this.playback && (phase === 'overtime' || phase === 'over' || this.menu.screen === 'pack'),
       practice: this.practice !== null,
@@ -291,15 +332,37 @@ export class Game {
     if (this.playback) { this.showReplay(elapsed); return; }
     if (this.preview) { this.showPreview(elapsed); return; }
 
+    this.lan?.advance(elapsed);
+    const { rate, dt, blend, events } = this.playing ? this.follow(elapsed) : this.simulate(elapsed);
+    for (const e of events) this.react(e, rate);
+    if (this.playback) { this.showReplay(0); return; }
+    if (this.mode === 'menu' && this.match.phase === 'over') { this.startBackdrop(); return; }
+
+    const { frame, pose } = this.view(blend, dt);
+    if (rate > 0) this.sound.update(this.scene(frame, pose, rate, elapsed));
+    else this.sound.pause();
+    const { clock, phase, overtime } = this.match;
+    if (this.mode === 'match' && phase === 'play' && !overtime && clockTicks(this.clock, clock)) this.sound.tick();
+    this.clock = clock;
+    const me = frame.cars[this.player];
+    const inMatch = this.mode !== 'menu';
+    const speed = inMatch ? smoothstep(17, 23, Math.hypot(me.vel.x, me.vel.y, me.vel.z)) : 0;
+    this.world.render(frame, dt, pose, speed, inMatch && me.demolished ? 1 : 0);
+    if (inMatch) this.hud.update(this.match, frame, this.player, (p) => this.world.project(p), this.chase.ballCam, elapsed);
+    if (this.practice instanceof Training) this.hud.drill(this.practice);
+  }
+
+  /** Run the match in this page. */
+  private simulate(elapsed: number): Moment {
     const rate = this.slow.advance(elapsed);
     const dt = elapsed * rate;
     const events: AnyEvent[] = [];
     const blend = this.loop.advance(dt, () => {
       this.bots.update(this.match, this.inputs);
-      if (this.mode !== 'menu') this.inputs[PLAYER] = this.input.step();
+      if (this.mode !== 'menu') this.inputs[this.player] = this.input.step();
       this.time += DT;
       if (this.practice) {
-        const ev = this.practice.step(this.inputs[PLAYER]);
+        const ev = this.practice.step(this.inputs[this.player]);
         this.prev = this.next;
         this.next = takeFrame(this.match, this.time);
         // Whatever was moved by hand must not be drawn on its way there.
@@ -313,21 +376,23 @@ export class Game {
       if (this.mode === 'match') this.recorder.record(this.time, ev, () => this.next);
       events.push(...ev);
     });
-    for (const e of events) this.react(e, rate);
-    if (this.playback) { this.showReplay(0); return; }
-    if (this.mode === 'menu' && this.match.phase === 'over') { this.startBackdrop(); return; }
+    return { rate, dt, blend, events };
+  }
 
-    const { frame, pose } = this.view(blend, dt);
-    this.sound.update(this.scene(frame, pose, rate, elapsed));
-    const { clock, phase, overtime } = this.match;
-    if (this.mode === 'match' && phase === 'play' && !overtime && clockTicks(this.clock, clock)) this.sound.tick();
-    this.clock = clock;
-    const me = frame.cars[PLAYER];
-    const inMatch = this.mode !== 'menu';
-    const speed = inMatch ? smoothstep(17, 23, Math.hypot(me.vel.x, me.vel.y, me.vel.z)) : 0;
-    this.world.render(frame, dt, pose, speed, inMatch && me.demolished ? 1 : 0);
-    if (inMatch) this.hud.update(this.match, frame, PLAYER, (p) => this.world.project(p), this.chase.ballCam, elapsed);
-    if (this.practice instanceof Training) this.hud.drill(this.practice);
+  /** Follow a match that runs on the server. */
+  private follow(elapsed: number): Moment {
+    const { timeline, state } = this.lan!;
+    // Keys belong to a menu while one is open.
+    this.lan!.control(this.menu.screen ? null : this.input.now());
+    const { prev, next, blend, match, events, jumped } = timeline.advance(performance.now() / 1000);
+    this.match = match;
+    this.prev = prev;
+    this.next = next;
+    this.time = next.time;
+    if (jumped) { this.world.clearEffects(); this.chase.snap(); }
+    // Behind the result the show goes on, though nothing more comes from the server.
+    const rate = match.phase === 'over' ? 1 : state === 'playing' ? timeline.newest.rate : 0;
+    return { rate, dt: elapsed * rate, blend, events: events.map((e) => e.event) };
   }
 
   private lastFrame: Frame | null = null;
@@ -343,7 +408,7 @@ export class Game {
     const frame = blendFrames(this.prev, this.next, blend);
     const pose = this.mode === 'menu'
       ? this.orbit.update(frame, dt)
-      : this.chase.update(frame, frame.cars[PLAYER], dt, this.settings);
+      : this.chase.update(frame, frame.cars[this.player], dt, this.settings);
     this.lastFrame = frame;
     this.lastPose = pose;
     return { frame, pose };
@@ -366,12 +431,12 @@ export class Game {
       case 'finished': this.finishPack(); return;
     }
     // In free play the player means to score at both ends, though one of them counts as an own goal.
-    const { shake, soil } = this.world.event(e, this.next, this.practice instanceof FreePlay ? PLAYER : undefined);
+    const { shake, soil } = this.world.event(e, this.next, this.practice instanceof FreePlay ? this.player : undefined);
     if (e.type === 'kickoff') { this.world.clearEffects(); this.chase.snap(); this.prev = this.next; }
     if (this.mode === 'menu') return;
     this.sound.event(e, this.scene(this.next, this.lastPose ?? NOWHERE, rate, 0), soil);
 
-    const me = this.next.cars[PLAYER].pos;
+    const me = this.next.cars[this.player].pos;
     const near = (p: { x: number; y: number; z: number }, reach: number) =>
       Math.max(0, 1 - Math.hypot(p.x - me.x, p.y - me.y, p.z - me.z) / reach);
     if (shake > 0 && 'pos' in e) this.chase.shake(shake * (e.type === 'goal' ? 0.35 + 0.65 * near(e.pos, 60) : near(e.pos, 16)));
@@ -379,12 +444,12 @@ export class Game {
     switch (e.type) {
       case 'count': hud.count(String(e.n)); break;
       case 'go': hud.count('GO'); break;
-      case 'respawn': if (e.car === PLAYER) this.chase.snap(); break;
+      case 'respawn': if (e.car === this.player) this.chase.snap(); break;
       case 'save': if (!this.practice) hud.note(`${names[e.car]}: save`, m.cars[e.car].team); break;
       case 'demo': {
         const by = m.cars[e.by].team;
-        hud.note(`${names[e.by]} demolished ${e.car === PLAYER ? 'you' : names[e.car]}`, by);
-        if (e.by === PLAYER) hud.call('Demolition', '', TEAM_CSS[by], 1.2);
+        hud.note(`${names[e.by]} demolished ${e.car === this.player ? 'you' : names[e.car]}`, by);
+        if (e.by === this.player) hud.call('Demolition', '', TEAM_CSS[by], 1.2);
         break;
       }
       case 'goal': {
@@ -396,7 +461,7 @@ export class Game {
           break;
         }
         const who = ownGoal ? `Own goal by the ${other(team) === 0 ? 'blue' : 'orange'} team`
-          : scorer === null ? '' : scorer === PLAYER ? 'You scored' : `${names[scorer]} scored`;
+          : scorer === null ? '' : scorer === this.player ? 'You scored' : `${names[scorer]} scored`;
         hud.call('Goal', `${who}${who ? ', ' : ''}${Math.round(speed * 3.6)} km/h`, TEAM_CSS[team], 2.6);
         break;
       }
@@ -404,7 +469,7 @@ export class Game {
       case 'replay': this.beginReplay(); break;
       case 'over':
         hud.show(false);
-        this.menu.showResults(m, names, PLAYER);
+        this.menu.showResults(m, names, this.player);
         break;
     }
   }
@@ -430,7 +495,7 @@ export class Game {
     this.replayCamera = new ReplayCamera(clip, goal.scorer, this.replays++);
     this.world.clearEffects();
     this.hud.hideCall();
-    this.hud.replay(goal.ownGoal || goal.scorer === null ? 'Own goal' : goal.scorer === PLAYER ? 'Your goal' : `${this.names[goal.scorer]}'s goal`);
+    this.hud.replay(goal.ownGoal || goal.scorer === null ? 'Own goal' : goal.scorer === this.player ? 'Your goal' : `${this.names[goal.scorer]}'s goal`);
   }
 
   private showReplay(elapsed: number): void {

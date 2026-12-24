@@ -8,31 +8,38 @@ declare global { interface Window { game: Game } }
  * tests still measure the game's sound before that point.
  */
 export const test = base.extend<{ errors: string[]; silence: void }>({
-  silence: [async ({ page }, use) => {
-    await page.addInitScript(() => {
-      if (typeof AudioContext === 'undefined') return;
-      const real = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, 'destination')!.get!;
-      const mutes = new WeakMap<AudioContext, GainNode>();
-      Object.defineProperty(AudioContext.prototype, 'destination', { get(this: AudioContext) {
-        let mute = mutes.get(this);
-        if (!mute) {
-          mute = new GainNode(this, { gain: 0 });
-          mute.connect(real.call(this) as AudioNode);
-          mutes.set(this, mute);
-        }
-        return mute;
-      } });
-    });
-    await use();
-  }, { auto: true }],
+  silence: [async ({ page }, use) => { await silence(page); await use(); }, { auto: true }],
   errors: [async ({ page }, use) => {
-    const errors: string[] = [];
-    page.on('pageerror', (e) => errors.push(String(e.stack)));
-    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    const errors = watch(page);
     await use(errors);
     expect(errors).toEqual([]);
   }, { auto: true }],
 });
+
+/** Collects what goes wrong in a page. Pages that a test opens itself need this, and `silence`, as well. */
+export function watch(page: Page): string[] {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(String(e.stack)));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  return errors;
+}
+
+export async function silence(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    if (typeof AudioContext === 'undefined') return;
+    const real = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, 'destination')!.get!;
+    const mutes = new WeakMap<AudioContext, GainNode>();
+    Object.defineProperty(AudioContext.prototype, 'destination', { get(this: AudioContext) {
+      let mute = mutes.get(this);
+      if (!mute) {
+        mute = new GainNode(this, { gain: 0 });
+        mute.connect(real.call(this) as AudioNode);
+        mutes.set(this, mute);
+      }
+      return mute;
+    } });
+  });
+}
 
 export const phase = (page: Page) => page.evaluate(() => window.game.match.phase);
 export const until = (page: Page, name: string) => page.waitForFunction((n) => window.game.match.phase === n, name, { timeout: 15_000 });

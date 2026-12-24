@@ -3,6 +3,7 @@ import { defineConfig } from '@playwright/test';
 /** Runs the production build in the installed Chrome, on the real GPU. */
 export default defineConfig({
   testDir: 'tests/browser',
+  globalSetup: './tests/browser/setup.ts',
   timeout: 60_000,
   fullyParallel: true,
   workers: 4,

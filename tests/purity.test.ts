@@ -17,9 +17,9 @@ it.each(['src/sim', 'src/bots', 'src/practice'])('%s has no rendering, browser, 
   }
 });
 
-/** What the server of a match between two people is made of, apart from its sockets and its timer. */
-it.each(['src/lan/room.ts', 'src/lan/messages.ts', 'src/loop.ts', 'src/looks.ts', 'src/input/latch.ts'])('%s has no rendering, browser, clock or unseeded randomness', (file) => {
+/** What a match between two people is made of on the server and in the page, apart from sockets, timers and drawing. */
+it.each(['src/lan/room.ts', 'src/lan/messages.ts', 'src/lan/timeline.ts', 'src/replay/frame.ts', 'src/loop.ts', 'src/looks.ts', 'src/input/latch.ts'])('%s has no rendering, browser, clock or unseeded randomness', (file) => {
   const { code, imports } = read(file);
-  for (const from of imports) expect(from).toMatch(/^\.\/(messages|sim\/\w+)$|^\.\.\/(sim\/\w+|loop|looks|settings|input\/latch)$/);
+  for (const from of imports) expect(from).toMatch(/^\.\/(messages|sim\/\w+)$|^\.\.\/(sim\/\w+|replay\/frame|loop|looks|settings|input\/latch)$/);
   expect(code).not.toMatch(BROWSER);
 });

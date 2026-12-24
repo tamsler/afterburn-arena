@@ -23,6 +23,11 @@ export interface HostOptions {
   port?: number;
   /** Milliseconds by which the next message is held back in either direction, to imitate a slower network in tests. */
   lag?: () => number;
+  /** The same kickoffs every time, and a match of so many seconds, for tests. */
+  seed?: number;
+  seconds?: number;
+  /** Is told when a player has left, with the milliseconds that messages took to their page and back. */
+  left?: (seat: SeatId, trips: number[]) => void;
 }
 
 export interface Host {
@@ -51,14 +56,14 @@ function delayed<T>(lag: (() => number) | undefined, pass: (message: T) => void)
   };
 }
 
-export async function startHost({ page, build, port = PORT, lag }: HostOptions): Promise<Host> {
+export async function startHost({ page, build, port = PORT, lag, seed, seconds, left }: HostOptions): Promise<Host> {
   const files = await preview({
     configFile: false, logLevel: 'warn', root: dirname(page), build: { outDir: page }, preview: { host: true, port },
   });
   const local = files.resolvedUrls!.local[0];
   const { network } = files.resolvedUrls!;
 
-  const room = new Room(() => Math.floor(Math.random() * 1e9));
+  const room = new Room(() => seed ?? Math.floor(Math.random() * 1e9), seconds);
   const seats = new Map<SeatId, WebSocket>();
   const sockets = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE });
   const missed = new WeakMap<WebSocket, number>();
@@ -71,14 +76,19 @@ export async function startHost({ page, build, port = PORT, lag }: HostOptions):
 
   function connect(ws: WebSocket): void {
     let seat: SeatId | null = null;
+    const trips: number[] = [];
     const write = delayed(lag, (text: string) => { if (ws.readyState === ws.OPEN) ws.send(text); });
     const say = (message: ToPage) => write(JSON.stringify(message));
     writers.set(ws, write);
     missed.set(ws, 0);
-    ws.on('pong', () => missed.set(ws, 0));
+    ws.on('pong', () => { missed.set(ws, 0); trips.push(performance.now() - pinged); });
     // A damaged or oversized frame ends the connection, which is all there is to do about it.
     ws.on('error', () => {});
-    ws.on('close', () => { if (seat !== null && seats.get(seat) === ws) { seats.delete(seat); room.leave(seat); } });
+    ws.on('close', () => {
+      if (seat === null) return;
+      left?.(seat, trips);
+      if (seats.get(seat) === ws) { seats.delete(seat); room.leave(seat); }
+    });
     ws.on('message', delayed(lag, (data: Buffer) => {
       const message = readMessage(data.toString());
       // Its seat may have gone to a newer connection of the same page.
@@ -105,7 +115,9 @@ export async function startHost({ page, build, port = PORT, lag }: HostOptions):
     for (const ws of seats.values()) writers.get(ws)!(text);
   }, TICK);
 
+  let pinged = 0;
   const pings = setInterval(() => {
+    pinged = performance.now();
     for (const ws of sockets.clients) {
       const n = missed.get(ws)!;
       if (n >= MISSED) { ws.terminate(); continue; }

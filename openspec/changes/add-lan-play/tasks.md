@@ -11,14 +11,14 @@ All work on this change happens on its own branch, `add-lan-play`, created from 
 
 ## 2. Two people can drive
 
-- [ ] 2.1 Replace the constant for the player's car in `src/game.ts` by the seat of the session, and verify that all unit and browser tests pass with unchanged expectations
-- [ ] 2.2 Add `src/lan/client.ts`, which sends controls and chooses the moment to draw, and verify with tests that drawing stays smooth with updates 0 to 30 ms late, also during slow motion after a goal, that events happen when their step is drawn, that time never runs backward, and that after a long gap or a hidden page the current moment is shown without old events
-- [ ] 2.3 Let `src/game.ts` play a match that comes from the server, with "Two players" in the menu of that build only and a simple waiting screen with the address, and verify in the browser with two pages that both see the same match, that camera, HUD, sound and result fit the Orange car, and that the public build neither offers the row nor contains the code
-- [ ] 2.4 Verify with two pages on one computer that a car reacts within 100 ms on average with 10 ms of added delay, and equally fast for both, and record the same time for a match against bots
+- [x] 2.1 Replace the constant for the player's car in `src/game.ts` by the seat of the session, and verify that all unit and browser tests pass with unchanged expectations
+- [x] 2.2 Add `src/lan/client.ts`, which sends controls and chooses the moment to draw, and verify with tests that drawing stays smooth with updates 0 to 30 ms late, also during slow motion after a goal, that events happen when their step is drawn, that time never runs backward, and that after a long gap or a hidden page the current moment is shown without old events
+- [x] 2.3 Let `src/game.ts` play a match that comes from the server, with "Two players" in the menu of that build only and a simple waiting screen with the address, and verify in the browser with two pages that both see the same match, that camera, HUD, sound and result fit the Orange car, and that the public build neither offers the row nor contains the code
+- [x] 2.4 Verify with two pages on one computer that a car reacts within 100 ms on average with 10 ms of added delay, and equally fast for both, and record the same time for a match against bots
 
 ## 3. First verdict
 
-- [ ] 3.1 Have two people play over their own Wi-Fi, one of them with a gamepad on the second computer, record how far apart updates arrive, and decide whether driving feels good enough to go on without prediction
+- [ ] 3.1 Have two people play over their own Wi-Fi, one of them with a gamepad on the second computer, record how long messages take to each page and back, which the server prints when a player leaves, and decide whether driving feels good enough to go on without prediction
 
 ## 4. A complete match
 

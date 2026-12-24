@@ -7,13 +7,16 @@ import { usedByMenus, type Capture, type MenuKey } from '../input/input';
 import type { Bests } from '../bests';
 import { PACKS, type PackId } from '../practice/shots';
 import type { Training } from '../practice/training';
-import { COMMIT, NOTES_URL, VERSION } from '../version';
+import type { LanState } from '../lan/client';
+import { COMMIT, LAN, NOTES_URL, VERSION } from '../version';
 import type { Kind } from './hud';
 
-export type Screen = 'main' | 'settings' | 'controls' | 'pause' | 'results' | 'training' | 'pack' | 'car';
+export type Screen = 'main' | 'settings' | 'controls' | 'pause' | 'results' | 'training' | 'pack' | 'car' | 'lan';
 
 export interface MenuActions {
   play(): void;
+  /** Join a match between two people. Only offered by a server at home. */
+  together(): void;
   free(): void;
   train(pack: PackId): void;
   /** Leave a finished pack to choose another. */
@@ -99,7 +102,9 @@ export class Menu {
   private sure = false;
   private device: Device = 'keyboard';
   /** What the pause menu belongs to. */
-  kind: Kind = 'match';
+  kind: Kind | 'lan' = 'match';
+  /** What there is to say about a match between two people. */
+  private news = '';
 
   constructor(private readonly root: HTMLElement, private readonly settings: Settings, private readonly bests: Bests, private readonly bindings: Bindings, private readonly on: MenuActions) {
     root.addEventListener('mousedown', (e) => e.preventDefault()); // keep keyboard focus on the game
@@ -167,6 +172,7 @@ export class Menu {
         { label: 'Play', go: () => this.on.play(), primary: true },
         { label: 'Mode', key: 'mode' as const },
         { label: 'Bots', key: 'difficulty' as const },
+        ...(LAN ? [{ label: 'Two players', go: () => this.on.together() }] : []),
         { label: 'Free play', go: () => this.on.free() },
         { label: 'Training', go: () => this.open('training') },
         { label: 'Your car', go: () => this.open('car') },
@@ -195,11 +201,11 @@ export class Menu {
       ],
       pause: [
         { label: 'Resume', go: () => this.on.resume(), primary: true },
-        this.kind === 'free' ? { label: 'Boost', key: 'freeBoost' as const }
-          : { label: this.kind === 'training' ? 'Restart pack' : 'Restart match', go: () => this.on.restart() },
+        ...(this.kind === 'lan' ? [] : [this.kind === 'free' ? { label: 'Boost', key: 'freeBoost' as const }
+          : { label: this.kind === 'training' ? 'Restart pack' : 'Restart match', go: () => this.on.restart() }]),
         { label: 'Settings', go: () => this.open('settings') },
         { label: 'Controls', go: () => this.open('controls') },
-        { label: 'Quit to menu', go: () => this.on.quit() },
+        { label: this.kind === 'lan' ? 'Leave match' : 'Quit to menu', go: () => this.on.quit() },
       ],
       settings: [
         { label: 'Arena', key: 'arena' as const },
@@ -219,12 +225,34 @@ export class Menu {
         back,
       ],
       results: [
-        { label: 'Rematch', go: () => this.on.restart(), primary: true },
+        ...(this.kind === 'lan' ? [] : [{ label: 'Rematch', go: () => this.on.restart(), primary: true }]),
         { label: 'Main menu', go: () => this.on.quit() },
       ],
+      lan: [{ label: 'Main menu', go: () => this.on.quit() }],
     }[screen];
     this.on.screen(screen);
     this.draw();
+  }
+
+  /** Say where a match between two people stands. */
+  showLan(state: LanState, addresses: string[]): void {
+    if (!LAN) return;
+    const heading = {
+      connecting: 'Joining', waiting: 'Waiting for the other player', playing: '',
+      full: 'The match is full', outdated: 'Reload the page', lost: 'Connection lost',
+    }[state];
+    const text = {
+      connecting: '<p>Looking for the match on the other computer.</p>',
+      waiting: addresses.length
+        ? `<p>On the other computer, in the same network, open</p>${addresses.map((a) => `<p class="address">${a}</p>`).join('')}<p>and choose <b>Two players</b> there. If the page does not open, the firewall of the computer that runs the server may be blocking it.</p>`
+        : '<p>The computer that runs the server is not connected to a network.</p>',
+      playing: '',
+      full: '<p>Two people are playing already.</p>',
+      outdated: '<p>The server has a newer version of the game than this page.</p>',
+      lost: '<p>The server has been stopped or cannot be reached.</p>',
+    }[state];
+    this.news = `<h2>${heading}</h2>${text}`;
+    this.open('lan');
   }
 
   close(): void { this.screen = null; this.root.hidden = true; this.root.replaceChildren(); }
@@ -256,13 +284,14 @@ export class Menu {
   private draw(): void {
     const heading = {
       main: '<h1><span>Afterburn</span> <em>Arena</em></h1>',
-      pause: '<h2>Paused</h2>', settings: '<h2>Settings</h2>',
+      pause: `<h2>${this.kind === 'lan' ? 'Menu' : 'Paused'}</h2>`, settings: '<h2>Settings</h2>',
       controls: `<h2>Controls</h2><table class="keys"><thead><tr><th scope="col">Action</th><th scope="col">Keyboard</th><th scope="col">Gamepad</th></tr></thead><tbody>${
         ROWS.map((a, i) => `<tr data-row="${i}"><th scope="row">${ACTIONS[a].label}</th>${DEVICES.map((d) => `<td>${this.cell(a, d)}</td>`).join('')}</tr>`).join('')}</tbody></table>
         <p class="status" aria-live="polite"></p>`,
       training: '<h2>Training</h2>',
       car: '<h2>Your car</h2>',
       results: this.results,
+      lan: this.news,
       pack: this.results,
     }[this.screen!];
     this.root.hidden = false;

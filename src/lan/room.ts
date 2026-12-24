@@ -5,7 +5,7 @@ import { createMatch, stepMatch } from '../sim/match';
 import { neutralInput, type MatchState } from '../sim/types';
 import type { Choices, Controls, Happened, SeatId, Update } from './messages';
 
-/** An update is due after this many steps. */
+/** An update is due after this many steps, and after each one in slow motion, when they are further apart. */
 export const UPDATE_STEPS = 2;
 /** Seconds between updates while nothing moves, so that a page can tell that the server is still there. */
 const QUIET = 1;
@@ -35,8 +35,8 @@ export class Room {
   private readonly loop = new FixedLoop();
   private readonly slow = new SlowMotion();
 
-  /** `seed` gives a new number for each match. */
-  constructor(private readonly seed: () => number) {}
+  /** `seed` gives a new number for each match. `seconds` replaces the length that Blue has chosen, for tests. */
+  constructor(private readonly seed: () => number, private readonly seconds?: number) {}
 
   get empty(): boolean { return !this.players.some(Boolean); }
 
@@ -71,7 +71,7 @@ export class Room {
 
   private start(): void {
     const { minutes, size } = this.players[0]!.choices;
-    this.match = createMatch({ teamSize: 1, duration: minutes * 60, size, seed: this.seed() });
+    this.match = createMatch({ teamSize: 1, duration: this.seconds ?? minutes * 60, size, seed: this.seed() });
     this.events = [];
     this.slow.stop();
     for (const p of this.players) p!.jump.clear();
@@ -91,7 +91,7 @@ export class Room {
       this.loop.advance(elapsed * this.rate, () => {
         if (!this.running) return;
         this.stepOnce();
-        due ||= this.step % UPDATE_STEPS === 0 || !this.running;
+        due ||= this.step % UPDATE_STEPS === 0 || this.rate < 1 || !this.running;
       });
     } else {
       this.loop.reset();
@@ -106,7 +106,8 @@ export class Room {
     this.step++;
     for (const event of events) {
       this.events.push({ step: this.step, event });
-      if (event.type === 'goal') this.slow.start();
+      // Told at once, so that the pages do not run ahead of the server.
+      if (event.type === 'goal') { this.slow.start(); this.rate = this.slow.advance(0); }
     }
   }
 

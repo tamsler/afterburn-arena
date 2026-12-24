@@ -1,3 +1,4 @@
+import type { Controls } from '../lan/messages';
 import { neutralInput, type ControlInput } from '../sim/types';
 import { hasButton, usableButton, type Action, type Bindings, type Device } from './bindings';
 import { GamepadReader } from './gamepad';
@@ -189,6 +190,11 @@ export class Input {
     }
     this.current = this.keyboard.read(dt);
     if (this.mouseBoost) this.current.boost = true;
+  }
+
+  /** The controls as they are, for a simulation that runs elsewhere. */
+  now(): Controls {
+    return { input: this.current, presses: this.jump.presses, held: this.jump.held };
   }
 
   /** Controls for the next simulation step. */

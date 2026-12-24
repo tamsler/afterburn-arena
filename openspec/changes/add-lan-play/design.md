@@ -68,7 +68,7 @@ Sending one entry per step would need a queue on the server, which adds delay an
 
 ### The whole state, 60 times per second
 
-After every second step, the server sends the state, the events since the last message with the step of each, the number of steps since the room was opened, and the rate of slow motion. While the match waits or is paused, it sends once per second.
+After every second step, and after every single one in slow motion, the server sends the state, the events since the last message with the step of each, the number of steps since the room was opened, and the rate of slow motion. While the match waits or is paused, it sends once per second.
 
 Sending the whole state makes joining, reloading and recovering from a gap the same as any other update. It is also what prediction would need later. Sending only what changed would save bandwidth that is not short.
 
@@ -76,19 +76,20 @@ Sending the whole state makes joining, reloading and recovering from a gap the s
 
 A page draws the moment six steps, or 50 ms at normal speed, before the newest step it expects the server to have reached, and blends the updates on both sides of it with `blendFrames`. The newest update can already be 17 ms old when the next one is due, so this leaves room for updates that are about 33 ms late.
 
-Time on a page is counted in the steps of the room, and it advances at the rate the server sends. Counting in seconds would not work: after a goal the match runs at 28% of its speed, updates are then 60 ms apart, and 50 ms would run out every time. The tick of the match would not work either, because it starts again with a rematch, and effects expect time that never goes back.
+Time on a page is counted in the steps of the room, and it advances at the rate the server sends. Counting in seconds would not work: after a goal the match runs at 28% of its speed, a step then takes 30 ms, and 50 ms leave too little room for a late update. The tick of the match would not work either, because it starts again with a rematch, and effects expect time that never goes back.
 
-- The page corrects its estimate gently, so that time neither jumps nor runs backward.
+- When it is not at the right distance, the page draws up to half as fast again or half as slow until it is, so that time neither jumps nor runs backward.
+- What counts for the estimate is when an update arrives, and not the frame after that. In a trial, going by frames alone was wrong by up to a frame.
 - Events happen when their step is drawn, not when they arrive, so that sound and effects fit the picture.
 - After a gap of more than a quarter of a second, the page goes straight to the newest update and drops the events in between. A hidden page goes on receiving updates and keeps only the newest.
 - An update that contains a kickoff is not blended with the one before. A respawn needs no rule, because `blendFrames` does not blend a car that has just come back.
 - Whatever must not be missed, such as the score, the result and a pause, is read from the state and not from events.
 
-With 10 ms to the host and back, the time from a key to the picture is estimated at about 85 to 90 ms on average at 60 frames per second: waiting for the next frame and the next step, the way there and back, 50 ms, and drawing. That is close to the limit of 100 ms in the spec. A local match has about 25 to 30 ms by the same estimate. Both are measured in task 2.4, and the first playtest decides whether it is good enough. Sending every step would allow a delay of about 42 ms for twice the bandwidth.
+With 10 ms to the host and back, it takes 63 to 78 ms on average from a key to a drawn frame, measured in Chrome, Firefox and WebKit with two pages on one computer. In a match against bots it takes 9 to 11 ms. The screen itself comes on top of both. The first playtest decides whether this is good enough. Sending every step would allow a delay of about 42 ms for twice the bandwidth.
 
 ### Slow motion comes from the server
 
-The function that slows down time after a goal moves from `src/game.ts` to `src/loop.ts`. The server applies it to its own steps. A page uses the rate of the newest update, for its own time as well as for sound and effects. It therefore slows down six steps, less than 0.2 seconds, before the ball is seen crossing the line. Waiting for that moment would shorten the distance to the newest step to less than what one update takes in slow motion, and the picture would stutter.
+The function that slows down time after a goal moves from `src/game.ts` to `src/loop.ts`. The server applies it to its own steps. A page uses the rate of the newest update, for its own time as well as for sound and effects. It therefore slows down up to six steps, less than 0.2 seconds, before the ball is seen crossing the line. The server tells of a goal at once and not with the next update that is due, because a page that learns of it late runs ahead and then has to wait.
 
 ### Noticing a lost connection
 
@@ -117,7 +118,7 @@ A room holds one match, and the browser tests run in parallel. The tests therefo
 ## Risks / Trade-offs
 
 - [Driving feels late] → Two people play over Wi-Fi as soon as the first version can be driven, before menus and pauses are built. If it is not good enough, sending every step with a shorter delay is tried first, and prediction is planned as its own change.
-- [Wi-Fi pauses for longer than the page holds back] → The car stops for a moment and goes on from the current state. The first playtest also records how far apart updates arrive.
+- [Wi-Fi pauses for longer than the page holds back] → The car stops for a moment and goes on from the current state. The server measures how long its pings take to each page and back, and prints it when a player leaves. The first playtest records that.
 - [Orange cannot use a gamepad] → Firefox allows gamepads only on secure pages, and an address at home without a certificate is not one. The page says so when gamepads are not available. Chrome still offers gamepads there. That has been seen without a real gamepad, and Safari is unknown, so both are tried. The host's own page at `localhost` is not affected.
 - [The firewall of the host blocks the connection] → README and the waiting screen say to allow it. Some guest networks keep computers apart, which the game cannot change.
 - [Several addresses] → A computer with VPN or two networks has more than one. All are shown.
