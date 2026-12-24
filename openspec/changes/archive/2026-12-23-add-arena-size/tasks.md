@@ -28,4 +28,4 @@
 - [x] 5.1 Compare frame time with 1.5.0 at both sizes, in every arena and at every quality level
 - [x] 5.2 Have a different model review the changes against the specs, check each finding, and fix the real ones
 - [x] 5.3 Run all unit tests, and all browser tests in Chrome, Firefox and WebKit
-- [ ] 5.4 Have the user play full matches in Large against the tuned bots
+- [x] 5.4 Have the user play full matches in Large against the tuned bots

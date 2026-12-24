@@ -25,15 +25,19 @@ Bots SHALL contest kickoffs, attack the opposing goal, defend their own goal and
 - **THEN** it tries to hit the ball toward that goal
 
 ### Requirement: Difficulty levels
-The game SHALL offer Rookie, Pro and Ace difficulty, each stronger than the one before.
+The game SHALL offer Rookie, Pro and Ace difficulty, each stronger than the one before at every arena size.
 
 #### Scenario: Ace against Rookie
-- **WHEN** Ace bots play a series of matches against Rookie bots
+- **WHEN** Ace bots play a series of matches against Rookie bots, at any arena size
 - **THEN** the Ace bots win most of them
 
 #### Scenario: Aerial play
 - **WHEN** the ball is high and reachable
 - **THEN** Ace bots may fly to it, and Rookie bots do not
+
+#### Scenario: Large arena
+- **WHEN** bots of the same level play a series of matches in a Large arena
+- **THEN** both sides use the whole field, defend their goal and score
 
 ### Requirement: Team roles
 In 2v2, bots on the same team SHALL avoid both going for the ball at once, and SHALL adapt to a human teammate.

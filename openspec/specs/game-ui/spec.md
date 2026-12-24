@@ -51,7 +51,7 @@ The player SHALL be able to pause at any time during a match or practice and res
 - **THEN** cars, ball, clock and effects freeze until the player resumes
 
 ### Requirement: Settings
-The player SHALL be able to change the arena, graphics quality, camera shake, field of view, camera distance, match length, master volume and crowd volume, and the game SHALL remember these choices.
+The player SHALL be able to change the arena, arena size, graphics quality, camera shake, field of view, camera distance, match length, master volume and crowd volume, and the game SHALL remember these choices.
 
 #### Scenario: Reloading the page
 - **WHEN** the player changes a setting and reloads the page

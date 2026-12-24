@@ -44,10 +44,10 @@ The chosen arena SHALL be shown in matches, replays, free play, training, behind
 - **THEN** the replay shows the same arena
 
 ### Requirement: Same play everywhere
-The arena SHALL NOT change how cars and ball move, how bots play, or where walls, goals and boost pads are.
+At the same arena size, the arena SHALL NOT change how cars and ball move, how bots play, or where walls, goals and boost pads are.
 
 #### Scenario: Same inputs, different arenas
-- **WHEN** the same match is played with the same inputs in two arenas
+- **WHEN** the same match is played with the same inputs and the same size in two arenas
 - **THEN** cars and ball move identically
 
 ### Requirement: Equally readable everywhere
