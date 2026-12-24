@@ -4,6 +4,7 @@
 Defines how a player chooses the look of their own car, where that look appears, and what stays the same whatever is chosen, so that teams remain clear and play stays fair.
 
 ## Requirements
+
 ### Requirement: Choosing a look
 The player SHALL be able to choose the body, paint, accent color, boost trail and goal explosion of their own car, each independently of the others. Every option SHALL be available from the start.
 
@@ -35,7 +36,7 @@ The screen for choosing a look SHALL show the player's car in the arena, and SHA
 - **THEN** the bots' match behind the menu continues, with no car wearing the player's look
 
 ### Requirement: Where the look appears
-The player's car SHALL have the chosen look in matches, replays, free play and training. Bots SHALL keep their own looks.
+The player's car SHALL have the chosen look in matches, replays, free play and training. Bots SHALL keep their own looks. In a match between two people, each SHALL see the look that the other has chosen.
 
 #### Scenario: Starting a match
 - **WHEN** the player chooses a look and starts a 1v1 or 2v2 match
@@ -45,12 +46,20 @@ The player's car SHALL have the chosen look in matches, replays, free play and t
 - **WHEN** the player starts free play or training
 - **THEN** the player's car has the chosen look
 
+#### Scenario: Two people
+- **WHEN** two people with different looks play against each other
+- **THEN** each car looks the same on both screens
+
 ### Requirement: Teams stay recognizable
-Every look SHALL leave the player's car clearly recognizable as Blue. Its lights, underglow, boost flame and boost trail SHALL be in the team color, and no paint or accent SHALL come close to the other team's color.
+Every look SHALL leave the player's car clearly recognizable as Blue, or as Orange when the player is Orange in a match between two people. Its lights, underglow, boost flame and boost trail SHALL be in the team color, and no paint or accent SHALL come close to the other team's color. An Orange car SHALL be painted in its team color, whatever paint is chosen.
 
 #### Scenario: Any combination
 - **WHEN** the player's car, with any paint and accent, is near an Orange car
 - **THEN** it is clear which car belongs to which team
+
+#### Scenario: Orange player with a blue paint
+- **WHEN** a player who has chosen the paint Cobalt plays as Orange
+- **THEN** their car is orange on both screens, and Cobalt is still chosen afterwards
 
 ### Requirement: Looks do not affect play
 A look SHALL NOT change how a car drives, collides, boosts or is hit, and all bodies SHALL be about the same size as the shape used for collisions.
@@ -67,7 +76,7 @@ The game SHALL offer at least four boost trail styles that are easy to tell apar
 - **THEN** the car, the ball and the arena ahead stay clearly visible
 
 ### Requirement: Goal explosion styles
-The game SHALL offer at least four goal explosion styles that are easy to tell apart. The player's explosion SHALL play for goals credited to the player, and for every goal in free play. All other goals SHALL use the standard explosion.
+The game SHALL offer at least four goal explosion styles that are easy to tell apart. The player's explosion SHALL play for goals credited to the player, and for every goal in free play. In a match between two people, the explosion of whoever scored SHALL play on both screens. All other goals SHALL use the standard explosion.
 
 #### Scenario: The player scores
 - **WHEN** the player scores in a match
@@ -80,6 +89,10 @@ The game SHALL offer at least four goal explosion styles that are easy to tell a
 #### Scenario: Free play
 - **WHEN** the player puts the ball in either goal in free play
 - **THEN** the chosen explosion plays in the color of the team that would score there
+
+#### Scenario: The other person scores
+- **WHEN** the other of two people scores
+- **THEN** both screens show the explosion that this person has chosen
 
 ### Requirement: Remembering the look
 The game SHALL remember the chosen look between visits. A player who has never chosen one SHALL get the original blue Vesper with the original trail and explosion.

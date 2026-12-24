@@ -43,11 +43,15 @@ Each press of jump SHALL register exactly once, whatever the display's frame rat
 - **THEN** the car jumps once
 
 ### Requirement: Loss of focus
-The game SHALL release all held inputs and pause the match when its tab or window loses focus.
+The game SHALL release all held inputs when its tab or window loses focus. It SHALL also pause, except in a match between two people, which goes on.
 
 #### Scenario: Switching tabs
 - **WHEN** the player switches to another tab while holding throttle
 - **THEN** the match is paused, and on return the car is not driving by itself
+
+#### Scenario: Switching tabs against another person
+- **WHEN** one of two people switches to another tab while holding throttle
+- **THEN** their car stops receiving throttle, and the match goes on for the other player
 
 ### Requirement: Practice controls
 Free play and training SHALL have two controls of their own on keyboard and gamepad, and these SHALL do nothing during a match. By default they SHALL be R and F on the keyboard, reachable without moving the hand from the steering keys, and D-pad down and up on the gamepad.

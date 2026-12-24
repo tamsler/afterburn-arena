@@ -22,7 +22,7 @@ The game SHALL offer the arena sizes Standard, 80 × 102 m, and Large, 96 × 122
 - **THEN** field, lines, walls, stands and goals of that arena are complete and fit together
 
 ### Requirement: When a size applies
-Matches and free play SHALL use the size that is chosen when they start. A change SHALL be visible at once behind the main menu, and SHALL NOT affect a match or free play that is paused. The settings SHALL say so there.
+Matches and free play SHALL use the size that is chosen when they start. A match between two people SHALL use the size that the Blue player has chosen. A change SHALL be visible at once behind the main menu, and SHALL NOT affect a match or free play that is paused. The settings SHALL say so there.
 
 #### Scenario: Choosing from the main menu
 - **WHEN** the player changes the size in the settings of the main menu
@@ -39,6 +39,10 @@ Matches and free play SHALL use the size that is chosen when they start. A chang
 #### Scenario: Starting play
 - **WHEN** a match, free play or training starts at another size than the one shown before
 - **THEN** there is no noticeable pause once play has begun
+
+#### Scenario: Two people with different sizes
+- **WHEN** Blue has chosen Large and Orange has chosen Standard, and they play against each other
+- **THEN** the match has Large size for both, and Orange's own choice is kept for other matches
 
 ### Requirement: Same play at every size
 Goals, ceiling height, grip, gravity, ball and cars SHALL be the same at every size, and cars SHALL start a kickoff at the same distances from the ball.
