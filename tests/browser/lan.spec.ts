@@ -3,9 +3,9 @@ import { once } from 'node:events';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, type Page } from '@playwright/test';
-import { silence, test as base, watch } from './helpers';
+import { addPad, silence, tap, test as base, watch } from './helpers';
 
-interface Server { url: string; stop(): Promise<void> }
+interface Server { url: string; network: string | undefined; stop(): Promise<void> }
 
 /** A server of its own for each test. `setup` can hold messages back, and make a short match that is always the same. */
 const test = base.extend<{ setup: { LAN_LAG?: string; LAN_SEED?: string; LAN_SECONDS?: string }; server: Server; join: (name?: string) => Promise<Page>; other: Page }>({
@@ -18,7 +18,7 @@ const test = base.extend<{ setup: { LAN_LAG?: string; LAN_SEED?: string; LAN_SEC
     while (!said.includes('Ctrl+C')) said += String((await once(child.stdout!, 'data'))[0]);
     let stopped = false;
     const stop = async () => { if (stopped) return; stopped = true; const gone = once(child, 'exit'); child.kill(); await gone; };
-    await use({ url: said.match(/http:\/\/localhost:\d+\//)![0], stop });
+    await use({ url: said.match(/http:\/\/localhost:\d+\//)![0], network: said.match(/http:\/\/\d[\d.]+:\d+\//)?.[0], stop });
     await stop();
   },
   /** Opens the page of the second player, on a computer of their own as far as the browser can tell. */
@@ -105,12 +105,215 @@ test.describe('a short match', () => {
     expect(await numbers(page)).toEqual(await numbers(other));
     await expect(page.locator('tbody th')).toHaveText(['You', 'Opponent']);
     await expect(other.locator('tbody th')).toHaveText(['Opponent', 'You']);
-    // The result stays when the other player leaves.
+    // A rematch needs both.
+    await other.getByRole('button', { name: 'Rematch' }).click();
+    await expect(other.getByRole('button', { name: 'Rematch' })).toContainText('Waiting for opponent');
+    await expect(page.getByRole('button', { name: 'Rematch' })).toContainText('Opponent is ready');
+    expect(await page.evaluate(() => window.game.match.phase)).toBe('over');
+    // The result stays when the other player leaves. Whoever comes to it is ready for the next match.
     await other.getByRole('button', { name: 'Main menu' }).click();
     await other.waitForFunction(() => window.game.mode === 'menu' && !window.game.lan);
-    await page.waitForTimeout(300);
+    await expect(page.getByRole('button', { name: 'Rematch' })).toContainText('Opponent has left');
     await expect(page.getByRole('heading', { name: 'Defeat' })).toBeVisible();
+    await choose(other);
+    await expect(other.getByRole('button', { name: 'Rematch' })).toContainText('Waiting for opponent');
+    await expect(page.getByRole('button', { name: 'Rematch' })).toContainText('Opponent is ready');
+    // What Blue has chosen by then applies to it.
+    await page.evaluate(() => { window.game.settings.size = 'large'; });
+    await page.getByRole('button', { name: 'Rematch' }).click();
+    for (const p of [page, other]) {
+      await p.waitForFunction(() => window.game.match.phase === 'countdown');
+      expect(await p.evaluate(() => window.game.match)).toMatchObject({ score: [0, 0], config: { size: 'large' } });
+      await expect(p.locator('#menu')).toBeHidden();
+      await expect(p.locator('[data-id="orange"]')).toHaveText('0');
+    }
+    expect(await other.evaluate(() => window.game.settings.size)).toBe('standard');
   });
+});
+
+const tick = (page: Page) => page.evaluate(() => window.game.match.tick);
+const throttle = (page: Page, car: number) => page.evaluate((c) => window.game.match.cars[c].throttle, car);
+
+test('a pause is one for both, and either can end it', async ({ page, other, server }) => {
+  await both(page, other, server.url);
+  await Promise.all([kickedOff(page), kickedOff(other)]);
+  await page.keyboard.press('Escape');
+  for (const p of [page, other]) await expect(p.getByRole('heading', { name: 'Paused' })).toBeVisible();
+  await expect(other.locator('.by')).toHaveText('Your opponent paused the match.');
+  await expect(page.locator('.by')).toHaveCount(0);
+  for (const p of [page, other]) {
+    await expect(p.getByRole('button', { name: 'Leave match' })).toBeVisible();
+    await expect(p.getByRole('button', { name: /Restart/ })).toHaveCount(0);
+  }
+  await page.waitForTimeout(300);
+  const stood = await tick(page);
+  await page.waitForTimeout(500);
+  expect(await tick(page)).toBe(stood);
+  expect(await tick(other)).toBe(stood);
+  // Settings can be changed meanwhile, and say whose size counts.
+  await other.getByRole('button', { name: 'Settings' }).click();
+  await expect(other.locator('.hint.size')).toContainText('the Blue player chooses');
+  await other.getByRole('button', { name: 'Back' }).click();
+
+  await other.getByRole('button', { name: 'Resume' }).click();
+  for (const p of [page, other]) await expect(p.locator('.count')).toHaveText('3');
+  await expect(page.locator('#menu')).toBeHidden();
+  expect(await tick(page)).toBe(stood);
+  for (const p of [page, other]) await p.waitForFunction((t) => window.game.match.tick > t, stood);
+  await expect(page.locator('.count')).toHaveText('GO');
+});
+
+test('looking away lets go of the controls, and does not pause', async ({ page, other, server }) => {
+  await both(page, other, server.url);
+  await Promise.all([kickedOff(page), kickedOff(other)]);
+  await page.keyboard.down('KeyW');
+  await other.waitForFunction(() => window.game.match.cars[0].throttle === 1);
+  // As when another tab comes to the front: no more frames, and no sound.
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('blur'));
+    const { requestAnimationFrame: real } = window;
+    let held: FrameRequestCallback | null = null;
+    window.requestAnimationFrame = (f) => { held = f; return 0; };
+    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+    Object.assign(window, { comeBack: () => {
+      window.requestAnimationFrame = real;
+      Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+      document.dispatchEvent(new Event('visibilitychange'));
+      if (held) real(held);
+    } });
+  });
+  await other.waitForFunction(() => window.game.match.cars[0].throttle === 0);
+  const [away, there] = [await tick(page), await tick(other)];
+  await page.waitForTimeout(10_000);
+  expect(await tick(page)).toBeLessThan(away + 20);
+  expect(await tick(other)).toBeGreaterThan(there + 900);
+  type Inside = { sound: { rig?: { ctx: AudioContext } } };
+  expect(await page.evaluate(() => (window.game as unknown as Inside).sound.rig?.ctx.state)).not.toBe('running');
+  await page.evaluate(() => {
+    const game = window.game as unknown as { react(e: { type: string }): void; seen: string[] };
+    const { react } = game;
+    game.seen = [];
+    game.react = function note(e, ...rest: []) { game.seen.push(e.type); react.call(game, e, ...rest); };
+    (window as unknown as { comeBack(): void }).comeBack();
+  });
+  await page.waitForTimeout(400);
+  expect(Math.abs(await tick(page) - await tick(other))).toBeLessThan(60);
+  expect((await page.evaluate(() => (window.game as unknown as { seen: string[] }).seen)).length).toBeLessThan(3);
+  await expect(page.locator('#menu')).toBeHidden();
+  expect(await throttle(page, 0)).toBe(0);
+});
+
+test('a player who reloads gets their car back, and the other one waits', async ({ page, other, server }) => {
+  await both(page, other, server.url);
+  await Promise.all([kickedOff(page), kickedOff(other)]);
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(500);
+  await page.keyboard.up('KeyW');
+  // Blue, so that being first to join again does not explain it.
+  await open(page, server.url);
+  await expect(other.getByRole('heading', { name: 'The other player left' })).toBeVisible();
+  await expect(other.locator('.address').first()).toBeVisible();
+  await other.waitForTimeout(300);
+  const stood = await other.evaluate(() => window.game.match);
+  await choose(page);
+  await playing(page);
+  expect(await page.evaluate(() => window.game.player)).toBe(0);
+  await Promise.all([page, other].map(async (p) => {
+    await expect(p.locator('.count')).toHaveText('3');
+    expect(await p.evaluate(() => window.game.match.cars)).toEqual(stood.cars);
+    await expect(p.locator('#menu')).toBeHidden();
+    await p.waitForFunction((t) => window.game.match.tick > t + 60, stood.tick);
+  }));
+  // Whoever is left can leave as well, and play on their own.
+  await open(page, server.url);
+  await other.getByRole('button', { name: 'Main menu' }).click();
+  await other.getByRole('button', { name: 'Play', exact: true }).click();
+  await other.waitForFunction(() => window.game.mode === 'match' && !window.game.lan && window.game.player === 0);
+  await expect(other.locator('.tag')).not.toHaveText('Opponent');
+});
+
+test('a third player is told that the match is full, and can try again', async ({ page, other, server, browser }) => {
+  await both(page, other, server.url);
+  const context = await browser.newContext();
+  const third = await context.newPage();
+  await silence(third);
+  await open(third, server.url);
+  await choose(third);
+  await expect(third.getByRole('heading', { name: 'The match is full' })).toBeVisible();
+  await other.keyboard.press('Escape');
+  await other.getByRole('button', { name: 'Leave match' }).click();
+  await expect(page.getByRole('heading', { name: 'The other player left' })).toBeVisible();
+  // With the keyboard, as everywhere else.
+  await third.keyboard.press('Enter');
+  await playing(third);
+  expect(await third.evaluate(() => window.game.player)).toBe(1);
+  await context.close();
+});
+
+test('says when the server has been stopped, and offers to try again', async ({ browser, server }) => {
+  // Failing to connect is an error in the console here, so this page is not watched for them.
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const page = await context.newPage();
+  await silence(page);
+  await open(page, server.url);
+  await choose(page);
+  await expect(page.getByRole('heading', { name: 'Waiting for the other player' })).toBeVisible();
+  await server.stop();
+  await expect(page.getByRole('heading', { name: 'Connection lost' })).toBeVisible();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('heading', { name: 'Connection lost' })).toBeVisible();
+  await page.getByRole('button', { name: 'Main menu' }).click();
+  await expect(page.getByRole('button', { name: 'Two players' })).toBeVisible();
+  await context.close();
+});
+
+test('notices a server that has gone silent, and a page from an older version', async ({ page, server }) => {
+  let silent = false;
+  let old = false;
+  await addPad(page);
+  await page.routeWebSocket(/\/lan$/, (ws) => {
+    const there = ws.connectToServer();
+    ws.onMessage((m) => there.send(old ? String(m).replace(/"build":"[^"]*"/, '"build":"old"') : m));
+    there.onMessage((m) => { if (!silent) ws.send(m); });
+  });
+  await open(page, server.url);
+  await choose(page);
+  await expect(page.getByRole('heading', { name: 'Waiting for the other player' })).toBeVisible();
+  silent = true;
+  await expect(page.getByRole('heading', { name: 'Connection lost' })).toBeVisible({ timeout: 5500 });
+  silent = false;
+  old = true;
+  // With a gamepad, as everywhere else.
+  await tap(page, 0);
+  await expect(page.getByRole('heading', { name: 'Reload the page' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reload', exact: true })).toBeVisible();
+});
+
+test('both see the look of each other, and Orange stays orange', async ({ page, other, server }) => {
+  const looks = [
+    { body: 'quill', paint: 'teal', accent: 'lemon', trail: 'helix', blast: 'vortex' },
+    { body: 'boulder', paint: 'cobalt', accent: 'pink', trail: 'pulse', blast: 'geyser' },
+  ];
+  await Promise.all([page, other].map((p, i) => p.addInitScript((look) => localStorage.setItem('afterburn-arena:settings', JSON.stringify(look)), looks[i])));
+  await both(page, other, server.url);
+  const seen = (p: Page) => p.evaluate(() => (window.game.world as unknown as { looks: unknown[] }).looks);
+  for (const p of [page, other]) expect(await seen(p)).toEqual([looks[0], { ...looks[1], paint: 'azure' }]);
+  expect(await other.evaluate(() => window.game.settings.paint)).toBe('cobalt');
+  expect(await other.evaluate(() => JSON.parse(localStorage.getItem('afterburn-arena:settings')!).paint)).toBe('cobalt');
+});
+
+test('says when the browser may not allow gamepads at this address', async ({ page, server, browserName }) => {
+  test.skip(!server.network, 'This computer is not connected to a network');
+  const note = async (url: string) => {
+    await open(page, url);
+    await page.getByRole('button', { name: 'Controls' }).click();
+    return page.locator('.status').textContent();
+  };
+  expect(await note(server.url)).not.toContain('Try Chrome');
+  // Chrome offers them everywhere. The others may not, and cannot be asked.
+  if (browserName === 'chromium') expect(await note(server.network!)).not.toContain('Try Chrome');
+  else expect(await note(server.network!)).toContain('Try Chrome');
 });
 
 /** Milliseconds from pressing the key for driving until a frame has been drawn in which the car does so, on average. */

@@ -18,16 +18,16 @@ All work on this change happens on its own branch, `add-lan-play`, created from 
 
 ## 3. First verdict
 
-- [ ] 3.1 Have two people play over their own Wi-Fi, one of them with a gamepad on the second computer, record how long messages take to each page and back, which the server prints when a player leaves, and decide whether driving feels good enough to go on without prediction
+- [x] 3.1 Have two people play over their own Wi-Fi, one of them with a gamepad on the second computer, record how long messages take to each page and back, which the server prints when a player leaves, and decide whether driving feels good enough to go on without prediction
 
 ## 4. A complete match
 
-- [ ] 4.1 Add the final screens for waiting, a full match, a lost connection and an outdated page, and verify in the browser that they can be used with keyboard, mouse and gamepad and that all rows of the main menu fit at 1280×720
-- [ ] 4.2 Add pausing and resuming for both with a countdown, and no pause on loss of focus, and verify with tests that positions, speeds and clock are the same afterwards, that either player can resume, and that controls are released when a page loses focus
-- [ ] 4.3 Add leaving, coming back and noticing a broken connection, and verify with tests that a reloaded page gets its car back, also when it joins again before the server has noticed the loss, that a connection that no longer answers frees its seat within 5 seconds, that a page hidden for ten seconds keeps its seat and is silent, and that the match ends when both have left
-- [ ] 4.4 Add results and a rematch that both must choose, with match length and arena size from Blue, and verify that a change of either applies to the rematch
-- [ ] 4.5 Show each player's look to both, with the team color as paint for Orange, and verify in the browser that both pages show the same looks and explosions and that the saved paint is kept
-- [ ] 4.6 Say on the Controls screen when the browser does not offer gamepads at this address, and verify it in Firefox
+- [x] 4.1 Add the final screens for waiting, a full match, a lost connection and an outdated page, and verify in the browser that they can be used with keyboard, mouse and gamepad and that all rows of the main menu fit at 1280×720
+- [x] 4.2 Add pausing and resuming for both with a countdown, and no pause on loss of focus, and verify with tests that positions, speeds and clock are the same afterwards, that either player can resume, and that controls are released when a page loses focus
+- [x] 4.3 Add leaving, coming back and noticing a broken connection, and verify with tests that a reloaded page gets its car back, also when it joins again before the server has noticed the loss, that a connection that no longer answers frees its seat within 5 seconds, that a page hidden for ten seconds keeps its seat and is silent, and that the match ends when both have left
+- [x] 4.4 Add results and a rematch that both must choose, with match length and arena size from Blue, and verify that a change of either applies to the rematch
+- [x] 4.5 Show each player's look to both, with the team color as paint for Orange, and verify in the browser that both pages show the same looks and explosions and that the saved paint is kept
+- [x] 4.6 Say on the Controls screen when the browser does not offer gamepads at this address, and verify it in Firefox
 
 ## 5. Documentation and version
 

@@ -5,6 +5,7 @@ import { Bots } from './bots/bots';
 import { Bindings, CONTROLS_KEY } from './input/bindings';
 import { Input, type MenuKey } from './input/input';
 import { LanClient } from './lan/client';
+import type { Choices } from './lan/messages';
 import { FixedLoop, SlowMotion } from './loop';
 import { FreePlay } from './practice/free';
 import type { AnyEvent, Practice } from './practice/practice';
@@ -45,6 +46,11 @@ export class Game {
   player = 0;
   /** The connection to a match between two people, which runs on a server. */
   lan: LanClient | null = null;
+  /** The match from the server stood still when something last changed. */
+  private stood = false;
+  /** Which match from the server is shown, and the last number of its countdown after a pause. */
+  private round = 0;
+  private counted = 0;
   playback: Playback | null = null;
   private bots!: Bots;
   private names: string[] = [];
@@ -83,7 +89,7 @@ export class Game {
       train: (pack) => this.startPractice(pack),
       packs: () => { this.toMenu(); this.menu.open('training'); },
       resume: () => this.resume(),
-      restart: () => { if (this.practice instanceof Training) this.startPractice(this.practice.pack.id); else this.start(); },
+      restart: () => { if (this.playing) this.lan!.say({ type: 'rematch', choices: this.choices }); else if (this.practice instanceof Training) this.startPractice(this.practice.pack.id); else this.start(); },
       quit: () => this.toMenu(),
       change: (s, key) => { saveSettings(s); this.world.setQuality(s.quality); this.world.setArena(s.arena); this.sound.changed(key); this.setFreeBoost(); this.changeLook(key); if (key === 'size' && this.mode === 'menu') this.startBackdrop(); },
       screen: (name) => { if (name === 'car') this.openPreview(); else this.closePreview(); },
@@ -121,32 +127,78 @@ export class Game {
   /** In a match between two people. */
   private get playing(): boolean { return !!this.lan && this.mode === 'match'; }
 
+  /** What the player brings to a match between two people. */
+  private get choices(): Choices {
+    const { minutes, size } = this.settings;
+    return { look: this.look, minutes, size };
+  }
+
   /** Join the match on the server that this page came from. The bots play on behind the menu until it begins. */
   private together(): void {
     // Keeps everything behind this out of the public build.
     if (!LAN) return;
-    const { minutes, size } = this.settings;
-    this.lan = new LanClient({ look: this.look, minutes, size }, () => this.lanChanged());
+    if (this.lan) this.toMenu();
+    this.lan = new LanClient(this.choices, () => this.lanChanged());
     this.lanChanged();
   }
 
+  /** Something other than the match itself has changed: who is there, who has paused, who wants a rematch. */
   private lanChanged(): void {
-    const lan = this.lan;
+    const { lan, stood } = this;
     if (!lan) return;
-    // A result stays on screen when the other player leaves.
-    if (this.playing && this.match.phase === 'over' && lan.state !== 'lost') return;
-    if (lan.state !== 'playing') { this.menu.showLan(lan.state, lan.addresses); return; }
-    if (this.playing) { if (this.menu.screen === 'lan') this.resume(); return; }
+    const { state, addresses, again, seat } = lan;
+    this.stood = state !== 'playing';
+    if (state === 'lost' || state === 'full' || state === 'outdated' || state === 'connecting') { this.menu.showLan(state, addresses, false); return; }
+    if (!this.playing) {
+      if (state === 'waiting') this.menu.showLan(state, addresses, false); else this.begin();
+      return;
+    }
+    const mine = again[seat];
+    const theirs = again[other(seat)];
+    this.menu.setRematch(state === 'waiting' ? 'Opponent has left' : mine ? 'Waiting for opponent' : theirs ? 'Opponent is ready' : '');
+    // A result stays on screen, whoever leaves.
+    if (this.match.phase === 'over') return;
+    if (state === 'waiting') this.menu.showLan(state, addresses, true);
+    else if (state === 'paused') this.showPause();
+    else if (stood) { this.menu.close(); this.input.clear(); }
+  }
+
+  /** The menu of a pause that the server knows of. Whoever paused has it open already. */
+  private showPause(): void {
+    if (this.menu.screen && this.menu.screen !== 'lan') return;
+    this.menu.pausedBy = this.lan!.paused === this.player ? '' : 'Your opponent';
+    this.menu.open('pause');
+  }
+
+  /** Show a match from the server, from its kickoff or from wherever it is. */
+  private begin(): void {
+    const lan = this.lan!;
+    const { match, round } = lan.timeline.newest;
     this.mode = 'match';
     this.practice = null;
-    this.setup(lan.timeline.newest.match, false, lan.seat);
+    this.round = round;
+    this.counted = 0;
+    this.setup(match, false, lan.seat);
     this.enter('match');
     this.menu.kind = 'lan';
+    this.menu.orange = lan.seat === 1;
+    if (match.phase === 'over') this.showResults();
+    else if (lan.state === 'paused') this.showPause();
+  }
+
+  private showResults(): void {
+    this.hud.show(false);
+    this.menu.showResults(this.match, this.names, this.player);
+    // Who wants a rematch may have been known before.
+    if (this.playing) this.lanChanged();
   }
 
   private toMenu(): void {
     this.lan?.close();
     this.lan = null;
+    this.counted = 0;
+    this.menu.orange = false;
+    this.menu.pausedBy = '';
     this.mode = 'menu';
     this.practice = null;
     this.startBackdrop();
@@ -257,13 +309,19 @@ export class Game {
   private pause(): void {
     // A result on screen is a menu already.
     if (this.mode === 'menu' || this.paused || this.menu.screen) return;
-    if (this.lan) { this.menu.open('pause'); return; }
+    if (this.lan) {
+      this.menu.pausedBy = '';
+      this.menu.open('pause');
+      this.lan.say({ type: 'pause' });
+      return;
+    }
     this.paused = true;
     this.fovAtPause = this.settings.fov;
     this.menu.open('pause');
   }
 
   private resume(): void {
+    if (this.playing) this.lan!.say({ type: 'resume' });
     this.paused = false;
     this.menu.close();
     this.input.clear();
@@ -340,6 +398,8 @@ export class Game {
 
     const { frame, pose } = this.view(blend, dt);
     if (rate > 0) this.sound.update(this.scene(frame, pose, rate, elapsed));
+    // The countdown after a pause is heard, while everything else stands still.
+    else if (this.counted) this.sound.update(this.scene(frame, pose, 1, 0));
     else this.sound.pause();
     const { clock, phase, overtime } = this.match;
     if (this.mode === 'match' && phase === 'play' && !overtime && clockTicks(this.clock, clock)) this.sound.tick();
@@ -381,18 +441,28 @@ export class Game {
 
   /** Follow a match that runs on the server. */
   private follow(elapsed: number): Moment {
-    const { timeline, state } = this.lan!;
-    // Keys belong to a menu while one is open.
-    this.lan!.control(this.menu.screen ? null : this.input.now());
-    const { prev, next, blend, match, events, jumped } = timeline.advance(performance.now() / 1000);
+    const lan = this.lan!;
+    if (lan.timeline.newest.round !== this.round) this.begin();
+    // Keys belong to a menu while one is open, and to another window while that is in front.
+    lan.control(this.menu.screen || !document.hasFocus() ? null : this.input.now());
+    const { prev, next, blend, match, events, jumped, rate: speed } = lan.timeline.advance(performance.now() / 1000);
+    const { rate: now, count } = lan.timeline.newest;
     this.match = match;
     this.prev = prev;
     this.next = next;
     this.time = next.time;
+    // Someone else may have taken the seat of the other player.
+    lan.looks.forEach((look, i) => this.world.setLook(i, look));
     if (jumped) { this.world.clearEffects(); this.chase.snap(); }
+    const shown: AnyEvent[] = events.map((e) => e.event);
+    if (count !== this.counted) {
+      if (count) shown.push({ type: 'count', n: count });
+      else if (now > 0) shown.push({ type: 'go' });
+      this.counted = count;
+    }
     // Behind the result the show goes on, though nothing more comes from the server.
-    const rate = match.phase === 'over' ? 1 : state === 'playing' ? timeline.newest.rate : 0;
-    return { rate, dt: elapsed * rate, blend, events: events.map((e) => e.event) };
+    const rate = match.phase === 'over' ? 1 : lan.state === 'lost' ? 0 : speed;
+    return { rate, dt: elapsed * rate, blend, events: shown };
   }
 
   private lastFrame: Frame | null = null;
@@ -468,8 +538,7 @@ export class Game {
       case 'overtime': hud.call('Overtime', 'Next goal wins', '#ffd76a', 2.2); break;
       case 'replay': this.beginReplay(); break;
       case 'over':
-        hud.show(false);
-        this.menu.showResults(m, names, this.player);
+        this.showResults();
         break;
     }
   }

@@ -47,11 +47,12 @@ export class Timeline {
   push(update: Playing, now: number): void {
     const entry = { update, frame: takeFrame(update.match, update.step * DT) };
     if (!this.empty) this.expect(now);
-    if (this.empty || this.stale || update.step - this.drawn > DELAY + GAP) {
-      this.stale = !this.empty;
+    const first = this.empty || update.round !== this.newest.round;
+    if (first || this.stale || update.step - this.drawn > DELAY + GAP) {
+      this.stale = !first;
       this.jumped = true;
       this.entries = [entry];
-      this.waiting = [];
+      this.waiting = first ? [...update.events] : [];
       this.head = this.drawn = update.step;
       this.at = this.heard = now;
       return;
@@ -70,8 +71,8 @@ export class Timeline {
     this.entries.push(entry);
   }
 
-  /** What to draw at the time `now`, in seconds. `jumped` says that it does not follow from the frame before. */
-  advance(now: number): { prev: Frame; next: Frame; blend: number; match: MatchState; events: Happened[]; jumped: boolean } {
+  /** What to draw at the time `now`, in seconds. `jumped` says that it does not follow from the frame before, and `rate` how fast time runs. */
+  advance(now: number): { prev: Frame; next: Frame; blend: number; match: MatchState; events: Happened[]; jumped: boolean; rate: number } {
     const { step, rate } = this.newest;
     const passed = clamp(now - this.frame, 0, 0.1) * TICK_RATE;
     this.frame = now;
@@ -94,13 +95,13 @@ export class Timeline {
     const events = this.waiting.splice(0, due);
     const { jumped } = this;
     this.jumped = false;
-    return { prev: a.frame, next: b.frame, blend: this.blend(a.update, b.update), match: b.update.match, events, jumped };
+    return { prev: a.frame, next: b.frame, blend: this.blend(a.update, b.update), match: b.update.match, events, jumped, rate: rate || (this.drawn < step ? 1 : 0) };
   }
 
   private blend(a: Playing, b: Playing): number {
     if (a === b) return 0;
     // Cars and ball are put in their places for a kickoff, and must not be seen on their way there.
-    const kickoff = b.match.tick < a.match.tick ? b.step : b.events.find((e) => e.event.type === 'kickoff')?.step;
+    const kickoff = b.events.find((e) => e.event.type === 'kickoff')?.step;
     if (kickoff !== undefined) return this.drawn >= kickoff ? 1 : 0;
     return (this.drawn - a.step) / (b.step - a.step);
   }

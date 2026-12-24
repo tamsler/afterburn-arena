@@ -1,6 +1,6 @@
 # Afterburn Arena
 
-Car soccer in the browser. Play 1v1 or 2v2 with bots: boost, dodge, fly, drive on the walls, and put the ball in the other goal. Practice alone in free play, or work on shooting, aerials and saves in training. Everything runs on your computer; there is no server.
+Car soccer in the browser. Play 1v1 or 2v2 with bots: boost, dodge, fly, drive on the walls, and put the ball in the other goal. Practice alone in free play, or work on shooting, aerials and saves in training. Everything runs in your browser. Two people on the same home network can also play each other, with a small server on one of their computers.
 
 **[Play it in your browser](https://tamsler.github.io/afterburn-arena/)** (desktop, with a keyboard or gamepad)
 
@@ -14,6 +14,25 @@ pnpm dev
 ```
 
 Open the address it prints (usually http://localhost:5173). Use a desktop browser with WebGL 2.
+
+## Play against another person
+
+Two people on the same home network can play 1v1. One of them needs this project, as described above, and the other one only a browser.
+
+1. On the first computer, run `pnpm host`. It builds the game, starts a server and prints two addresses.
+2. On the same computer, open the first address and choose **Two players**.
+3. On the other computer, open the second address and choose **Two players**. The match starts.
+
+- The first player is Blue, and their match length and arena size count. The second is Orange, in the color of the team whatever paint they have chosen.
+- Either player can pause and resume for both. Switching to another window lets go of the controls but does not pause.
+- If someone leaves or reloads the page, the match waits. They can come back with **Two players**, or someone else can take their place.
+- There are no replays and no bots in these matches.
+
+If the other computer cannot open the page, allow incoming connections for Node.js in the firewall of the first one, and check that both are in the same network. Guest networks often keep computers apart.
+
+Firefox allows gamepads only on secure pages, and the address for the other computer is not one. Use Chrome there to play with a gamepad. The computer that runs the server is not affected.
+
+The server runs until you press Ctrl+C. Anyone in your network can open the game meanwhile, but nothing else on your computer.
 
 ## Controls
 
@@ -77,6 +96,7 @@ Every push to `main` runs the tests, builds the game and publishes it to GitHub 
 | `src/bots` | Computer players. They read the match state and return the same controls a person would. Difficulty levels are in `skill.ts`. |
 | `src/practice` | Rules of free play and training. The shots are plain numbers in `shots.ts`. |
 | `src/input` | Keyboard and gamepad, and which control does what. |
+| `src/lan` | Matches between two people: the room that runs a match, the server around it (`pnpm host`), and the browser's side of the connection. |
 | `src/replay` | Recording and playing back goals. |
 | `src/render` | Three.js scene, effects and cameras. The goals of each arena are in `goals`. |
 | `src/looks.ts` | What a player can choose for their car, as plain data. The bodies are drawn in `src/render/car`, the trails in `effects.ts` and the explosions in `blasts.ts`. |

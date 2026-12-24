@@ -36,6 +36,8 @@ describe('messages', () => {
   it('are read when they are valid', () => {
     expect(readMessage(JSON.stringify(join))).toEqual(join);
     expect(readMessage(JSON.stringify(drive))).toEqual(drive);
+    for (const type of ['pause', 'resume']) expect(readMessage(JSON.stringify({ type, seat: 1 }))).toEqual({ type });
+    expect(readMessage(JSON.stringify({ type: 'rematch', choices: choices() }))).toEqual({ type: 'rematch', choices: choices() });
   });
   it('lose everything that is not part of them', () => {
     expect(readMessage(JSON.stringify({ ...drive, input: { ...drive.input, boostLeft: 100 }, team: 1 }))).toEqual(drive);
@@ -52,6 +54,7 @@ describe('messages', () => {
     ['an unknown length', { ...join, choices: choices({ minutes: 1000 }) }],
     ['an unknown size', { ...join, choices: { ...choices(), size: 'constructor' } }],
     ['an unknown paint', { ...join, choices: choices({ look: { ...ORIGINAL, paint: 'gold' as never } }) }],
+    ['a rematch without choices', { type: 'rematch' }], ['a rematch of unknown length', { type: 'rematch', choices: choices({ minutes: 2 }) }],
     ['no choices', { ...join, choices: undefined }], ['an id with markup', { ...join, id: '<b>abcdefgh' }],
   ])('are refused with %s', (_, message) => {
     expect(readMessage(typeof message === 'string' ? message : JSON.stringify(message))).toBeNull();
@@ -152,5 +155,134 @@ describe('a room', () => {
     expect(cars[0].vel.z).toBeGreaterThan(5);
     expect(cars[1].pos.x).toBeCloseTo(-cars[0].pos.x, 6);
     expect(cars[1].pos.z).toBeCloseTo(-cars[0].pos.z, 6);
+  });
+});
+
+describe('a match that stands still', () => {
+  /** What must be the same after a pause as before it. */
+  const world = ({ match }: Update) => { const { cars, ball, clock, tick, score, pads } = match!; return { cars, ball, clock, tick, score, pads }; };
+  const moving = () => {
+    const room = full();
+    room.controls(0, controls({ throttle: 1, boost: true, steer: 0.4 }));
+    room.controls(1, controls({ throttle: 1 }, 1));
+    pass(room, 5);
+    return room;
+  };
+
+  it.each([0, 1] as const)('is paused by seat %i for both, and goes on from there', (by) => {
+    const room = moving();
+    room.pause(by);
+    const paused = pass(room, 0.1);
+    expect(paused).toMatchObject({ paused: by, rate: 0, count: 0 });
+    // Whoever pauses second does not take the pause over.
+    room.pause(by === 0 ? 1 : 0);
+    const later = pass(room, 4);
+    expect(later.paused).toBe(by);
+    expect(world(later)).toEqual(world(paused));
+
+    room.resume();
+    const counts: number[] = [];
+    const last = pass(room, 2.9, (u) => { counts.push(u.count); expect(world(u)).toEqual(world(paused)); });
+    expect(last).toMatchObject({ paused: null, rate: 0 });
+    expect([...new Set(counts)]).toEqual([3, 2, 1]);
+    const on = pass(room, 0.3);
+    expect(on).toMatchObject({ rate: 1, count: 0 });
+    expect(on.match!.tick).toBeGreaterThan(paused.match!.tick);
+    expect(on.match!.tick).toBeLessThan(paused.match!.tick + 40);
+  });
+
+  it('can be paused again while it counts down', () => {
+    const room = moving();
+    room.pause(0);
+    room.resume();
+    pass(room, 1);
+    room.pause(1);
+    expect(pass(room, 5)).toMatchObject({ paused: 1, rate: 0, count: 0 });
+  });
+
+  it('has only one countdown when the pause was in that of a kickoff', () => {
+    const room = full();
+    pass(room, 2);
+    room.pause(0);
+    pass(room, 1);
+    room.resume();
+    const u = pass(room, 0.1);
+    expect(u).toMatchObject({ count: 0, rate: 1 });
+    expect(u.match!.timer).toBeGreaterThan(2.8);
+  });
+
+  it('waits for a player who has left, and gives the place to whoever comes', () => {
+    const room = moving();
+    room.pause(1);
+    room.leave(1);
+    const left = pass(room, 3);
+    expect(left).toMatchObject({ here: [true, false], paused: null, rate: 0 });
+    expect(room.join('new-page', choices({ look: { ...ORIGINAL, body: 'boulder' }, size: 'large' }))).toBe(1);
+    const back = pass(room, 2.5);
+    expect(world(back)).toEqual(world(left));
+    expect(back.match!.config.size).toBe('standard');
+    expect(back.looks[1].body).toBe('boulder');
+    // The controls of the one who left are gone with them.
+    const on = pass(room, 2);
+    expect(on.rate).toBe(1);
+    expect(on.match!.cars[1].throttle).toBe(0);
+    expect(on.match!.cars[0].throttle).toBe(1);
+  });
+
+  it('gives a page its own place back before the loss of its connection was noticed', () => {
+    const room = moving();
+    expect(room.join('blue-page', choices())).toBe(0);
+    expect(pass(room, 0.1)).toMatchObject({ here: [true, true], rate: 0, count: 3 });
+    expect(pass(room, 3.5).rate).toBe(1);
+  });
+
+  it('ends when both have left', () => {
+    const room = moving();
+    room.leave(0);
+    room.leave(1);
+    expect(room.empty).toBe(true);
+    room.join('new-page', choices());
+    expect(pass(room, 1)).toMatchObject({ match: null, here: [true, false] });
+  });
+});
+
+describe('a rematch', () => {
+  /** A match that Orange wins, as in the browser tests. */
+  const finished = () => {
+    const room = new Room(() => 3, 2);
+    room.join('blue-page', choices());
+    room.join('orange-page', choices());
+    room.controls(1, controls({ throttle: 1, boost: true }));
+    const end = pass(room, 60, (u) => u.match!.phase === 'over');
+    expect(end.match!.phase).toBe('over');
+    return { room, end };
+  };
+
+  it('starts when both have chosen it, with what Blue has chosen by then', () => {
+    const { room, end } = finished();
+    room.rematch(0, choices({ size: 'large' }));
+    expect(pass(room, 3)).toMatchObject({ round: end.round, again: [true, false], rate: 0 });
+    room.rematch(1, choices({ size: 'standard' }));
+    const u = pass(room, 0.2);
+    expect(u).toMatchObject({ round: end.round + 1, again: [false, false], rate: 1 });
+    expect(u.match).toMatchObject({ score: [0, 0], phase: 'countdown', config: { size: 'large' } });
+    expect(u.step).toBeGreaterThan(end.step);
+  });
+
+  it('cannot be chosen before there is a result', () => {
+    const room = full();
+    pass(room, 4);
+    room.rematch(0, choices());
+    room.rematch(1, choices());
+    expect(pass(room, 0.1)).toMatchObject({ round: 1, again: [false, false] });
+  });
+
+  it('waits for someone new when the other player has left', () => {
+    const { room, end } = finished();
+    room.leave(1);
+    room.rematch(0, choices());
+    expect(pass(room, 2)).toMatchObject({ round: end.round, again: [true, false], here: [true, false] });
+    room.join('new-page', choices());
+    expect(pass(room, 0.1)).toMatchObject({ round: end.round + 1, rate: 1 });
   });
 });

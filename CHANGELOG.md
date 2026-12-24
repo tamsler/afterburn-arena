@@ -2,6 +2,14 @@
 
 Each version has its own section, newest first. The numbers are explained in [AGENTS.md](AGENTS.md).
 
+## 1.7.0
+
+Play against someone else at home.
+
+- **Two players:** two people on the same home network can play 1v1, each on their own computer. It needs the source code on one of the two computers, where `pnpm host` starts a small server. The other one only opens an address in the browser. The [README](README.md#play-against-another-person) explains how.
+- Both players see each other's car and goal explosion as the other has chosen them, can pause for both, can come back after a reload, and can play a rematch.
+- The game on the website plays as before and has no such matches, because it has no server.
+
 ## 1.6.0
 
 Play in a larger arena.

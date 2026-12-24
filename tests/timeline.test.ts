@@ -13,7 +13,7 @@ const at = (step: number, { rate = 1, events = [] as SimEvent[], on = step, tick
   const match = createMatch();
   match.tick = tick;
   match.cars[0].pos.z = step / 10;
-  return { type: 'update', step, rate, match, looks: [ORIGINAL, ORIGINAL], here: [true, true], events: events.map((event) => ({ step: on, event })) };
+  return { type: 'update', step, rate, match, looks: [ORIGINAL, ORIGINAL], here: [true, true], paused: null, count: 0, again: [false, false], round: 1, events: events.map((event) => ({ step: on, event })) };
 };
 const go: SimEvent = { type: 'go' };
 const FRAME = 1 / 60;

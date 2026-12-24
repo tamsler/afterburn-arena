@@ -93,7 +93,14 @@ export async function startHost({ page, build, port = PORT, lag, seed, seconds, 
       const message = readMessage(data.toString());
       // Its seat may have gone to a newer connection of the same page.
       if (!message || ws.readyState !== ws.OPEN || (seat !== null && seats.get(seat) !== ws)) return;
-      if (message.type === 'controls') { if (seat !== null) room.controls(seat, message); return; }
+      if (message.type !== 'join') {
+        if (seat === null) return;
+        if (message.type === 'controls') room.controls(seat, message);
+        if (message.type === 'pause') room.pause(seat);
+        if (message.type === 'resume') room.resume();
+        if (message.type === 'rematch') room.rematch(seat, message.choices);
+        return;
+      }
       if (seat !== null) return;
       if (message.build !== build) { say({ type: 'refused', why: 'outdated' }); return; }
       seat = room.join(message.id, message.choices);

@@ -15,7 +15,7 @@ export type Screen = 'main' | 'settings' | 'controls' | 'pause' | 'results' | 't
 
 export interface MenuActions {
   play(): void;
-  /** Join a match between two people. Only offered by a server at home. */
+  /** Join a match between two people. Only offered by a server at home. Also tries again. */
   together(): void;
   free(): void;
   train(pack: PackId): void;
@@ -76,8 +76,11 @@ const DEVICES = ['keyboard', 'gamepad'] as const;
 const RESET = 'Reset to defaults';
 const NOTE = 'To change a key, select it with Enter or a click, then press the new one. To flip, hold a direction and jump in the air. The left mouse button also boosts. On a gamepad, hold powerslide in the air to roll.';
 
+const NO_PADS = 'If a gamepad does nothing, this browser may not allow it at this address. Try Chrome then.';
+
 /** A session keeps the size it started with. */
 const SIZE_LATER = 'A new arena size applies from the next start.';
+const SIZE_ORANGE = 'Against another person, the Blue player chooses arena size and match length.';
 const SIZE_TRAINING = 'Training always uses the Standard size.';
 
 /** Only for the mouse: a key pressed on it would also choose the row in focus. */
@@ -103,8 +106,14 @@ export class Menu {
   private device: Device = 'keyboard';
   /** What the pause menu belongs to. */
   kind: Kind | 'lan' = 'match';
-  /** What there is to say about a match between two people. */
+  /** What there is to say about a match between two people, and the button that may help. */
   private news = '';
+  private help: Row[] = [];
+  /** The player is Orange in a match between two people. */
+  orange = false;
+  /** Who has paused, when it was not this player. */
+  pausedBy = '';
+  private rematch = '';
 
   constructor(private readonly root: HTMLElement, private readonly settings: Settings, private readonly bests: Bests, private readonly bindings: Bindings, private readonly on: MenuActions) {
     root.addEventListener('mousedown', (e) => e.preventDefault()); // keep keyboard focus on the game
@@ -225,34 +234,44 @@ export class Menu {
         back,
       ],
       results: [
-        ...(this.kind === 'lan' ? [] : [{ label: 'Rematch', go: () => this.on.restart(), primary: true }]),
+        { label: 'Rematch', go: () => this.on.restart(), primary: true, note: this.kind === 'lan' ? this.rematch : '' },
         { label: 'Main menu', go: () => this.on.quit() },
       ],
-      lan: [{ label: 'Main menu', go: () => this.on.quit() }],
+      lan: [...this.help, { label: 'Main menu', go: () => this.on.quit() }],
     }[screen];
     this.on.screen(screen);
     this.draw();
   }
 
-  /** Say where a match between two people stands. */
-  showLan(state: LanState, addresses: string[]): void {
+  /** Say where a match between two people stands, when it cannot be played now. `begun` is set in the middle of a match. */
+  showLan(state: LanState, addresses: string[], begun: boolean): void {
     if (!LAN) return;
-    const heading = {
-      connecting: 'Joining', waiting: 'Waiting for the other player', playing: '',
-      full: 'The match is full', outdated: 'Reload the page', lost: 'Connection lost',
-    }[state];
-    const text = {
-      connecting: '<p>Looking for the match on the other computer.</p>',
-      waiting: addresses.length
-        ? `<p>On the other computer, in the same network, open</p>${addresses.map((a) => `<p class="address">${a}</p>`).join('')}<p>and choose <b>Two players</b> there. If the page does not open, the firewall of the computer that runs the server may be blocking it.</p>`
-        : '<p>The computer that runs the server is not connected to a network.</p>',
-      playing: '',
-      full: '<p>Two people are playing already.</p>',
-      outdated: '<p>The server has a newer version of the game than this page.</p>',
-      lost: '<p>The server has been stopped or cannot be reached.</p>',
-    }[state];
+    const where = addresses.length
+      ? `<p>On the other computer, in the same network, open</p>${addresses.map((a) => `<p class="address">${a}</p>`).join('')}<p>and choose <b>Two players</b> there. If the page does not open, the firewall of the computer that runs the server may be blocking it.</p>`
+      : '<p>The computer that runs the server is not connected to a network.</p>';
+    const retry: Row = { label: 'Try again', go: () => this.on.together(), primary: true };
+    const [heading, text, help] = ({
+      connecting: ['Joining', '<p>Looking for the match on the server.</p>'],
+      waiting: begun
+        ? ['The other player left', `<p>The match goes on when somebody takes their place.</p>${where}`]
+        : ['Waiting for the other player', where],
+      full: ['The match is full', '<p>Two people are playing already.</p>', retry],
+      outdated: ['Reload the page', '<p>The server has another version of the game than this page.</p>', { label: 'Reload', go: () => location.reload(), primary: true }],
+      lost: ['Connection lost', '<p>The server has been stopped or cannot be reached.</p>', retry],
+      playing: ['', ''], paused: ['', ''],
+    } satisfies Record<LanState, [string, string, Row?]> as Record<LanState, [string, string, Row?]>)[state];
     this.news = `<h2>${heading}</h2>${text}`;
+    this.help = help ? [help] : [];
     this.open('lan');
+  }
+
+  /** Say at the results who wants a rematch. */
+  setRematch(note: string): void {
+    this.rematch = note;
+    if (this.screen !== 'results') return;
+    this.rows[0].note = note;
+    this.root.querySelector('[data-row="0"]')!.outerHTML = this.row(this.rows[0], 0);
+    this.mark();
   }
 
   close(): void { this.screen = null; this.root.hidden = true; this.root.replaceChildren(); }
@@ -284,7 +303,7 @@ export class Menu {
   private draw(): void {
     const heading = {
       main: '<h1><span>Afterburn</span> <em>Arena</em></h1>',
-      pause: `<h2>${this.kind === 'lan' ? 'Menu' : 'Paused'}</h2>`, settings: '<h2>Settings</h2>',
+      pause: `<h2>Paused</h2>${this.pausedBy && `<p class="by">${this.pausedBy} paused the match.</p>`}`, settings: '<h2>Settings</h2>',
       controls: `<h2>Controls</h2><table class="keys"><thead><tr><th scope="col">Action</th><th scope="col">Keyboard</th><th scope="col">Gamepad</th></tr></thead><tbody>${
         ROWS.map((a, i) => `<tr data-row="${i}"><th scope="row">${ACTIONS[a].label}</th>${DEVICES.map((d) => `<td>${this.cell(a, d)}</td>`).join('')}</tr>`).join('')}</tbody></table>
         <p class="status" aria-live="polite"></p>`,
@@ -296,11 +315,11 @@ export class Menu {
     }[this.screen!];
     this.root.hidden = false;
     this.root.dataset.screen = this.screen!;
-    this.root.innerHTML = `<div class="panel">${heading}<div class="rows">${this.rows.map((r, i) => (r.action ? '' : this.row(r, i))).join('')}</div>${this.screen === 'settings' && this.parent === 'pause' ? `<p class="hint size">${this.kind === 'training' ? SIZE_TRAINING : SIZE_LATER}</p>` : ''}
+    this.root.innerHTML = `<div class="panel">${heading}<div class="rows">${this.rows.map((r, i) => (r.action ? '' : this.row(r, i))).join('')}</div>${this.screen === 'settings' && this.parent === 'pause' ? `<p class="hint size">${this.kind === 'training' ? SIZE_TRAINING : this.orange ? SIZE_ORANGE : SIZE_LATER}</p>` : ''}
       <p class="hint"><span class="kb">Arrow keys to choose, Enter to select</span><span class="gp">Left stick to choose, A to select</span></p>
       <p class="hint sound"><span class="off">Sound is off. Press <span class="kb" data-name="mute" data-of="keyboard"></span><span class="gp" data-name="mute" data-of="gamepad"></span><span class="kb" data-play="keyboard"></span><span class="gp" data-play="gamepad"></span> to turn it on.</span><span class="wait">Press a key or click to turn on sound.</span></p>${this.screen === 'main' ? VERSION_LINK : ''}</div>`;
     this.name();
-    if (this.screen === 'controls') this.say(NOTE);
+    if (this.screen === 'controls') this.say(this.note);
     this.mark();
   }
 
@@ -327,8 +346,14 @@ export class Menu {
   refresh(): void {
     this.name();
     if (this.screen !== 'controls' || this.waiting) return;
-    this.say(NOTE);
+    this.say(this.note);
     this.ask(false);
+  }
+
+  /** What the Controls screen says at first. Some browsers offer gamepads only on secure pages, and a server at home is none. */
+  private get note(): string {
+    const unsure = LAN && !isSecureContext && !navigator.getGamepads?.().length;
+    return unsure ? `${NOTE} ${NO_PADS}` : NOTE;
   }
 
   private say(text: string): void { this.root.querySelector('.status')!.textContent = text; }
@@ -372,7 +397,7 @@ export class Menu {
         settle(this.bindings.setKey(action, control, character));
         return true;
       },
-      cancel: () => { if (this.waiting) done(NOTE, 'menuBack'); },
+      cancel: () => { if (this.waiting) done(this.note, 'menuBack'); },
     });
   }
 

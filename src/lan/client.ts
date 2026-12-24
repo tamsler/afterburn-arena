@@ -23,7 +23,7 @@ function pageId(): string {
 }
 
 /** Waiting is for the other player, before a match or in the middle of one. */
-export type LanState = 'connecting' | 'waiting' | 'playing' | 'full' | 'outdated' | 'lost';
+export type LanState = 'connecting' | 'waiting' | 'playing' | 'paused' | 'full' | 'outdated' | 'lost';
 
 /** One player's side of a match that runs on the server. */
 export class LanClient {
@@ -32,16 +32,21 @@ export class LanClient {
   /** Where the other player can open the game. */
   addresses: string[] = [];
   looks!: [Look, Look];
+  /** Who has paused the match. */
+  paused: SeatId | null = null;
+  /** Who has chosen a rematch. */
+  again: [boolean, boolean] = [false, false];
   readonly timeline = new Timeline();
   private readonly socket: WebSocket;
   private silence = 0;
   private sent = '';
+  private told = '';
 
   /** Presses of jump that the server has been told about, and what to take off the count of this page for that. */
   private presses = 0;
   private before: number | null = null;
 
-  /** `changed` is called with every new state. */
+  /** `changed` is called when anything but the match itself is new. */
   constructor(choices: Choices, private readonly changed: () => void) {
     this.socket = new WebSocket(`ws://${location.host}${PATH}`);
     this.socket.addEventListener('open', () => this.say({ type: 'join', build: BUILD, id: pageId(), choices }));
@@ -52,12 +57,15 @@ export class LanClient {
   private get ended(): boolean { return this.state === 'full' || this.state === 'outdated' || this.state === 'lost'; }
 
   private become(state: LanState): void {
-    if (this.ended || state === this.state) return;
+    const { paused, again } = this;
+    const news = [state, paused, again].join();
+    if (this.ended || news === this.told) return;
+    this.told = news;
     this.state = state;
     this.changed();
   }
 
-  private say(message: ToServer): void {
+  say(message: ToServer): void {
     if (this.socket.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(message));
   }
 
@@ -73,7 +81,9 @@ export class LanClient {
     } else {
       this.looks = message.looks;
       if (message.match) this.timeline.push({ ...message, match: message.match }, performance.now() / 1000);
-      this.become(message.here[0] && message.here[1] ? 'playing' : 'waiting');
+      this.paused = message.paused;
+      this.again = message.again;
+      this.become(!message.here[0] || !message.here[1] ? 'waiting' : message.paused !== null ? 'paused' : 'playing');
     }
   }
 

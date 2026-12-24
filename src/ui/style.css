@@ -103,7 +103,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #02030a; }
 #menu h2.win { text-shadow: 0 0 34px rgba(255, 200, 80, 0.9); }
 #menu h2.loss { color: var(--dim); }
 [data-screen="lan"] .panel { width: min(100%, 620px); }
-[data-screen="lan"] .panel > p:not(.hint) { margin: 0 2px 14px; font-size: 19px; line-height: 1.45; }
+[data-screen="lan"] .panel > p:not(.hint), .by { margin: 0 2px 14px; font-size: 19px; line-height: 1.45; }
 #menu .address { font-size: 27px !important; font-weight: 700; color: #fff; user-select: text; }
 .rows { display: grid; gap: 8px; }
 .rows > button, .choice { min-height: 54px; padding: 0 20px; display: flex; align-items: center; font-family: inherit; font-size: 20px; font-weight: 600; line-height: 1; color: var(--ink); text-align: left; background: var(--panel); border: 2px solid rgba(140, 170, 230, 0.18); border-radius: 6px; cursor: pointer; transition: transform 0.12s, border-color 0.12s, background 0.12s; }

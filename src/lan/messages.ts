@@ -24,7 +24,11 @@ export interface Controls {
 
 export type ToServer =
   | { type: 'join'; build: string; id: string; choices: Choices }
-  | ({ type: 'controls' } & Controls);
+  | ({ type: 'controls' } & Controls)
+  | { type: 'pause' }
+  | { type: 'resume' }
+  /** The choices may have changed since the last match. */
+  | { type: 'rematch'; choices: Choices };
 
 /** Something that happened, and in which step of the room. */
 export interface Happened { step: number; event: SimEvent }
@@ -39,6 +43,14 @@ export interface Update {
   /** Which seats are taken. */
   here: [boolean, boolean];
   looks: [Look, Look];
+  /** Who has paused the match, if anyone. */
+  paused: SeatId | null;
+  /** Whole seconds until the match goes on after it stood still, or 0. */
+  count: number;
+  /** Who has chosen a rematch. */
+  again: [boolean, boolean];
+  /** Counts the matches in this room. */
+  round: number;
   /** Nothing until both players have been there. */
   match: MatchState | null;
   events: Happened[];
@@ -87,6 +99,11 @@ export function readMessage(text: string): ToServer | null {
     const choices = readChoices(v.choices);
     if (!choices || typeof v.build !== 'string' || typeof v.id !== 'string' || !/^[\w-]{8,64}$/.test(v.id)) return null;
     return { type: 'join', build: v.build, id: v.id, choices };
+  }
+  if (v.type === 'pause' || v.type === 'resume') return { type: v.type };
+  if (v.type === 'rematch') {
+    const choices = readChoices(v.choices);
+    return choices && { type: 'rematch', choices };
   }
   if (v.type === 'controls') {
     const controls = readControls(v);

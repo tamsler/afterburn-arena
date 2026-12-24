@@ -1,6 +1,6 @@
 # Working on Afterburn Arena
 
-Browser car soccer in TypeScript and Three.js, with no server. [README.md](README.md) has the setup, the controls and a table of what each folder does. This file covers what is easy to get wrong.
+Browser car soccer in TypeScript and Three.js. The published game has no server. For matches between two people at home, `pnpm host` starts one on a player's computer. [README.md](README.md) has the setup, the controls and a table of what each folder does. This file covers what is easy to get wrong.
 
 ## Commands
 
@@ -9,6 +9,7 @@ Use pnpm, not npm or yarn.
 - `pnpm typecheck`: fastest check.
 - `pnpm test`: simulation, bots, input, replays and sound decisions, including full bot matches. About 15 seconds.
 - `pnpm test:browser`: builds the game and tests it in Chrome, which must be installed. Only one run at a time, because it uses fixed ports.
+- `pnpm host`: builds the game with matches between two people and starts the server for them.
 - `BROWSERS=all pnpm test:browser`: runs the same tests in Firefox and WebKit too. Run it before publishing a change to drawing, sound, input or menus.
 
 ## Rules the code depends on
@@ -16,6 +17,8 @@ Use pnpm, not npm or yarn.
 - `src/sim`, `src/bots` and `src/practice` must run without a browser and give the same result for the same seed. No DOM, Three.js, `Math.random` or clock there. Use `nextRandom`. `tests/purity.test.ts` enforces this.
 - The simulation runs in fixed steps of 1/120 second. Drawing blends the last two steps, so anything moved by hand must set both `prev` and `next` in `src/game.ts`.
 - The simulation reports what happened as `SimEvent`s. Effects, sound, camera and messages react to those events. Do not call them from the simulation.
+- In a match between two people, the server steps the simulation (`src/lan/room.ts`), and the page only draws what it is sent (`src/lan/timeline.ts`). Both files must run without a browser or a clock. The player's car is `game.player`, which is 1 for Orange, never a fixed 0.
+- Anything only for matches between two people goes behind `LAN` from `src/version.ts`, inside the method itself, so that the published game does not contain it. A test checks that.
 - The size of the arena belongs to the match (`match.config.size`), not to the settings. Take lengths from its `Field` in `src/sim/arena.ts`, and in shaders from `uHalf`, never as fixed numbers.
 - Units are meters, seconds and radians. Y is up. Blue attacks +Z, and when looking along +Z, right is -X.
 - Physics numbers belong in `src/sim/constants.ts`, arena sizes and their boost pads in `src/sim/sizes.ts`, bot levels in `src/bots/skill.ts`, training shots in `src/practice/shots.ts`, car colors in `src/looks.ts`, the look of each arena in `src/render/theme.ts` (its name in `src/arenas.ts`), its goals in `src/render/goals`, when the parts of the show after a goal happen in `src/shows.ts` (drawing and sound both read it), what its ground sounds like in `src/audio/grit.ts`, and loudness in the level tables in `src/audio`.

@@ -22,8 +22,8 @@ const address = (h = host) => `127.0.0.1:${h.port}`;
 class Page {
   readonly got: ToPage[] = [];
   readonly socket: WebSocket;
-  constructor(id: string, build = 'b1', at = address()) {
-    this.socket = new WebSocket(`ws://${at}${PATH}`, { origin: `http://${at}` });
+  constructor(id: string, build = 'b1', at = address(), autoPong = true) {
+    this.socket = new WebSocket(`ws://${at}${PATH}`, { origin: `http://${at}`, autoPong });
     this.socket.on('message', (d) => this.got.push(JSON.parse(String(d))));
     this.socket.on('open', () => this.socket.send(JSON.stringify({
       type: 'join', build, id: `${id}-page`, choices: { look: ORIGINAL, minutes: 5, size: 'standard' },
@@ -96,4 +96,24 @@ it('serves the game, and uses another port when the usual one is taken', async (
     for (const url of [second.local, ...second.network]) expect(new URL(url).port).toBe(String(second.port));
     expect(await (await fetch(`http://${address(second)}/`)).text()).toContain('The game');
   } finally { await second.close(); }
+});
+
+it('frees the seat of a connection that no longer answers within 5 seconds, but not that of a page that only listens', async () => {
+  const own = await startHost({ page, build: 'b1', port: 4290 });
+  try {
+    const quiet = new Page('quiet', 'b1', address(own));
+    await quiet.answer('joined');
+    // Answers nothing, like a computer that has disappeared.
+    const gone = new Page('gone', 'b1', address(own), false);
+    await gone.answer('joined');
+    const start = performance.now();
+    await quiet.until(() => quiet.updates.at(-1)!.here[1] || undefined);
+    await quiet.until(() => !quiet.updates.at(-1)!.here[1] || undefined);
+    const took = performance.now() - start;
+    expect(took).toBeGreaterThan(3000);
+    expect(took).toBeLessThan(5300);
+    expect(quiet.updates.at(-1)).toMatchObject({ here: [true, false], rate: 0 });
+    expect(quiet.updates.at(-1)!.match).not.toBeNull();
+    expect(quiet.socket.readyState).toBe(WebSocket.OPEN);
+  } finally { await own.close(); }
 });

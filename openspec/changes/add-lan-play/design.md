@@ -85,7 +85,7 @@ Time on a page is counted in the steps of the room, and it advances at the rate 
 - An update that contains a kickoff is not blended with the one before. A respawn needs no rule, because `blendFrames` does not blend a car that has just come back.
 - Whatever must not be missed, such as the score, the result and a pause, is read from the state and not from events.
 
-With 10 ms to the host and back, it takes 63 to 78 ms on average from a key to a drawn frame, measured in Chrome, Firefox and WebKit with two pages on one computer. In a match against bots it takes 9 to 11 ms. The screen itself comes on top of both. The first playtest decides whether this is good enough. Sending every step would allow a delay of about 42 ms for twice the bandwidth.
+With 10 ms to the host and back, it takes 63 to 78 ms on average from a key to a drawn frame, measured in Chrome, Firefox and WebKit with two pages on one computer. In a match against bots it takes 9 to 11 ms. The screen itself comes on top of both. In the first playtest over Wi-Fi, messages to Orange and back usually took 9 ms and at most 19 ms, a gamepad worked on the second computer, and driving was good enough to go on without prediction. Sending every step would allow a delay of about 42 ms for twice the bandwidth.
 
 ### Slow motion comes from the server
 
