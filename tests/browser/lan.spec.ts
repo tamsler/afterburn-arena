@@ -10,7 +10,7 @@ interface Server { url: string; network: string | undefined; stop(): Promise<voi
 /** A server of its own for each test. `setup` can hold messages back, and make a short match that is always the same. */
 const test = base.extend<{ setup: { LAN_LAG?: string; LAN_SEED?: string; LAN_SECONDS?: string }; server: Server; join: (name?: string) => Promise<Page>; other: Page }>({
   setup: [{}, { option: true }],
-  server: async ({ setup }, use, info) => {
+  server: async ({ setup, page }, use, info) => {
     const child: ChildProcess = spawn(process.execPath, ['node_modules/.cache/lan/host/main.js'], {
       env: { ...process.env, LAN_PORT: String(4300 + info.parallelIndex * 10), ...setup }, stdio: ['ignore', 'pipe', 'inherit'],
     });
@@ -19,10 +19,12 @@ const test = base.extend<{ setup: { LAN_LAG?: string; LAN_SEED?: string; LAN_SEC
     let stopped = false;
     const stop = async () => { if (stopped) return; stopped = true; const gone = once(child, 'exit'); child.kill(); await gone; };
     await use({ url: said.match(/http:\/\/localhost:\d+\//)![0], network: said.match(/http:\/\/\d[\d.]+:\d+\//)?.[0], stop });
+    // Firefox reports an error in a page whose server stops before it has read the last message.
+    await page.close();
     await stop();
   },
-  /** Opens the page of the second player, on a computer of their own as far as the browser can tell. */
-  other: async ({ browser }, use) => {
+  /** Opens the page of the second player, on a computer of their own as far as the browser can tell. Closed before the server stops. */
+  other: async ({ browser, server: _ }, use) => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
     const page = await context.newPage();
     await silence(page);
