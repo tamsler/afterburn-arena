@@ -116,7 +116,9 @@ export class Room {
     const p = this.players[seat];
     if (!p) return;
     p.input = input;
-    for (let i = Math.min(presses - p.presses, 2); i > 0; i--) p.jump.press();
+    // As in the countdown of a kickoff, a press while everything stands still is not kept for later.
+    const kept = this.running ? Math.min(presses - p.presses, 2) : 0;
+    for (let i = kept; i > 0; i--) p.jump.press();
     p.presses = presses;
     if (!held) p.jump.release();
   }

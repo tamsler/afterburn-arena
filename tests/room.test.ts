@@ -191,6 +191,20 @@ describe('a match that stands still', () => {
     expect(on.match!.tick).toBeLessThan(paused.match!.tick + 40);
   });
 
+  it('forgets presses of jump while it counts down', () => {
+    const room = full();
+    pass(room, 4);
+    room.pause(0);
+    room.resume();
+    pass(room, 1);
+    room.controls(0, controls({}, 2, false));
+    let jumps = 0;
+    pass(room, 3, (u) => { jumps += u.events.filter((e) => e.event.type === 'jump').length; });
+    expect(jumps).toBe(0);
+    room.controls(0, controls({}, 3, false));
+    pass(room, 0.2, (u) => { jumps += u.events.filter((e) => e.event.type === 'jump').length; });
+    expect(jumps).toBe(1);
+  });
   it('can be paused again while it counts down', () => {
     const room = moving();
     room.pause(0);

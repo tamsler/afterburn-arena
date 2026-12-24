@@ -49,6 +49,23 @@ const both = async (blue: Page, orange: Page, url: string) => {
 };
 const kickedOff = (page: Page) => page.waitForFunction(() => window.game.match.phase === 'play', null, { timeout: 15_000 });
 
+/** As when another tab comes to the front: no more frames, and no sound. `comeBack` ends it. */
+const hide = (page: Page) => page.evaluate(() => {
+  window.dispatchEvent(new Event('blur'));
+  const { requestAnimationFrame: real } = window;
+  let held: FrameRequestCallback | null = null;
+  window.requestAnimationFrame = (f) => { held = f; return 0; };
+  Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+  document.dispatchEvent(new Event('visibilitychange'));
+  Object.assign(window, { comeBack: () => {
+    window.requestAnimationFrame = real;
+    Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+    document.dispatchEvent(new Event('visibilitychange'));
+    if (held) real(held);
+  } });
+});
+const comeBack = (page: Page) => page.evaluate(() => { (window as unknown as { comeBack(): void }).comeBack(); });
+
 test('two pages play the same match, each in their own car', async ({ page, other, server }) => {
   await open(page, server.url);
   await choose(page);
@@ -129,6 +146,20 @@ test.describe('a short match', () => {
     }
     expect(await other.evaluate(() => window.game.settings.size)).toBe('standard');
   });
+  test('shows its result to a player who was not looking, and whose opponent has left since', async ({ page, other, server }) => {
+    await both(page, other, server.url);
+    await Promise.all([kickedOff(page), kickedOff(other)]);
+    await hide(page);
+    for (const key of ['KeyW', 'KeyJ']) await other.keyboard.down(key);
+    await expect(other.getByRole('heading', { name: 'Victory' })).toBeVisible({ timeout: 40_000 });
+    await other.getByRole('button', { name: 'Main menu' }).click();
+    await other.waitForFunction(() => window.game.mode === 'menu');
+    await page.waitForTimeout(300);
+    await comeBack(page);
+    await expect(page.getByRole('heading', { name: 'Defeat' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Rematch' })).toContainText('Opponent has left');
+    await expect(page.locator('.call.on')).toHaveCount(0);
+  });
 });
 
 const tick = (page: Page) => page.evaluate(() => window.game.match.tick);
@@ -163,26 +194,47 @@ test('a pause is one for both, and either can end it', async ({ page, other, ser
   await expect(page.locator('.count')).toHaveText('GO');
 });
 
+test('a menu that the other player opens or closes takes no key that was meant for the car', async ({ page, other, server }) => {
+  await both(page, other, server.url);
+  await Promise.all([kickedOff(page), kickedOff(other)]);
+  /** Tap a key in the first frame in which this menu is open. */
+  const tapAt = (screen: string, code: string) => page.waitForFunction(([name, key]) => {
+    if ((window.game as unknown as { menu: { screen: string } }).menu.screen !== name) return false;
+    for (const type of ['keydown', 'keyup']) window.dispatchEvent(new KeyboardEvent(type, { code: key, key: ' ', bubbles: true }));
+    return true;
+  }, [screen, code], { polling: 'raf' });
+  const jump = tapAt('pause', 'Space');
+  await other.keyboard.press('Escape');
+  await jump;
+  await page.waitForTimeout(700);
+  await expect(page.getByRole('heading', { name: 'Paused' })).toBeVisible();
+
+  // The match goes on while this player is choosing another key.
+  await page.getByRole('button', { name: 'Controls' }).click();
+  await page.locator('button[data-name="boost"][data-device="keyboard"]').click();
+  await expect(page.locator('td .waiting')).toHaveText('Press a key');
+  await other.getByRole('button', { name: 'Resume' }).click();
+  await expect(page.locator('#menu')).toBeHidden();
+  await page.keyboard.down('KeyW');
+  await other.waitForFunction(() => window.game.match.cars[0].throttle === 1);
+  await page.keyboard.up('KeyW');
+  expect(await page.evaluate(() => window.game.bindings.label('keyboard', 'boost'))).toBe('J');
+
+  const again = tapAt('lan', 'Space');
+  await open(other, server.url);
+  await again;
+  await page.waitForTimeout(700);
+  await expect(page.getByRole('heading', { name: 'The other player left' })).toBeVisible();
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('button', { name: 'Two players' })).toBeVisible();
+});
+
 test('looking away lets go of the controls, and does not pause', async ({ page, other, server }) => {
   await both(page, other, server.url);
   await Promise.all([kickedOff(page), kickedOff(other)]);
   await page.keyboard.down('KeyW');
   await other.waitForFunction(() => window.game.match.cars[0].throttle === 1);
-  // As when another tab comes to the front: no more frames, and no sound.
-  await page.evaluate(() => {
-    window.dispatchEvent(new Event('blur'));
-    const { requestAnimationFrame: real } = window;
-    let held: FrameRequestCallback | null = null;
-    window.requestAnimationFrame = (f) => { held = f; return 0; };
-    Object.defineProperty(document, 'hidden', { configurable: true, value: true });
-    document.dispatchEvent(new Event('visibilitychange'));
-    Object.assign(window, { comeBack: () => {
-      window.requestAnimationFrame = real;
-      Object.defineProperty(document, 'hidden', { configurable: true, value: false });
-      document.dispatchEvent(new Event('visibilitychange'));
-      if (held) real(held);
-    } });
-  });
+  await hide(page);
   await other.waitForFunction(() => window.game.match.cars[0].throttle === 0);
   const [away, there] = [await tick(page), await tick(other)];
   await page.waitForTimeout(10_000);
@@ -195,8 +247,8 @@ test('looking away lets go of the controls, and does not pause', async ({ page, 
     const { react } = game;
     game.seen = [];
     game.react = function note(e, ...rest: []) { game.seen.push(e.type); react.call(game, e, ...rest); };
-    (window as unknown as { comeBack(): void }).comeBack();
   });
+  await comeBack(page);
   await page.waitForTimeout(400);
   expect(Math.abs(await tick(page) - await tick(other))).toBeLessThan(60);
   expect((await page.evaluate(() => (window.game as unknown as { seen: string[] }).seen)).length).toBeLessThan(3);
@@ -373,7 +425,7 @@ for (const [name, dir] of [['the public page', 'dist'], ['the page of the server
     expect(existsSync(dir)).toBe(true);
     const lan = dir !== 'dist';
     expect(code.includes('WebSocket')).toBe(lan);
-    expect(code.includes('Two players')).toBe(lan);
+    for (const text of ['Two players', 'Opponent', 'Your opponent', 'Leave match', 'the Blue player', 'Try Chrome']) expect(code.includes(text), text).toBe(lan);
     await open(page, lan ? server.url : `${baseURL}/`);
     await expect(page.getByRole('button', { name: 'Two players' })).toHaveCount(lan ? 1 : 0);
     // All rows fit without scrolling.

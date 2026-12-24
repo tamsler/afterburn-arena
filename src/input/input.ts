@@ -84,7 +84,8 @@ export class Input {
   /** Give the next key or button to `capture` alone. */
   capture(capture: Capture): void { this.cancel(); this.waiting = capture; }
 
-  private cancel(): void {
+  /** Stop waiting for a key or button. */
+  cancel(): void {
     const { waiting } = this;
     this.waiting = null;
     waiting?.cancel();

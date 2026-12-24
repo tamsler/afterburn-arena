@@ -50,6 +50,8 @@ export class Game {
   private stood = false;
   /** Which match from the server is shown, and the last number of its countdown after a pause. */
   private round = 0;
+  /** The result of this round has been shown. */
+  private concluded = false;
   private counted = 0;
   playback: Playback | null = null;
   private bots!: Bots;
@@ -96,6 +98,7 @@ export class Game {
       focus: (key) => this.preview?.focus(key),
       sound: (name) => this.sound.menu(name),
       capture: (c) => this.input.capture(c),
+      release: () => this.input.cancel(),
     });
     this.input = new Input(this.bindings, {
       camera: () => { if (this.mode !== 'menu' && !this.paused && !this.menu.screen) this.chase.ballCam = !this.chase.ballCam; },
@@ -144,11 +147,12 @@ export class Game {
 
   /** Something other than the match itself has changed: who is there, who has paused, who wants a rematch. */
   private lanChanged(): void {
+    if (!LAN) return;
     const { lan, stood } = this;
     if (!lan) return;
     const { state, addresses, again, seat } = lan;
     this.stood = state !== 'playing';
-    if (state === 'lost' || state === 'full' || state === 'outdated' || state === 'connecting') { this.menu.showLan(state, addresses, false); return; }
+    if (state === 'lost' || state === 'full' || state === 'outdated' || state === 'connecting') { this.menu.showLan(state, addresses, this.playing); return; }
     if (!this.playing) {
       if (state === 'waiting') this.menu.showLan(state, addresses, false); else this.begin();
       return;
@@ -156,8 +160,8 @@ export class Game {
     const mine = again[seat];
     const theirs = again[other(seat)];
     this.menu.setRematch(state === 'waiting' ? 'Opponent has left' : mine ? 'Waiting for opponent' : theirs ? 'Opponent is ready' : '');
-    // A result stays on screen, whoever leaves.
-    if (this.match.phase === 'over') return;
+    // A result stays on screen, whoever leaves. This page may not have drawn the end of the match yet.
+    if (lan.timeline.newest.match.phase === 'over') return;
     if (state === 'waiting') this.menu.showLan(state, addresses, true);
     else if (state === 'paused') this.showPause();
     else if (stood) { this.menu.close(); this.input.clear(); }
@@ -165,28 +169,33 @@ export class Game {
 
   /** The menu of a pause that the server knows of. Whoever paused has it open already. */
   private showPause(): void {
+    if (!LAN) return;
     if (this.menu.screen && this.menu.screen !== 'lan') return;
     this.menu.pausedBy = this.lan!.paused === this.player ? '' : 'Your opponent';
-    this.menu.open('pause');
+    this.menu.open('pause', this.menu.pausedBy !== '');
   }
 
   /** Show a match from the server, from its kickoff or from wherever it is. */
   private begin(): void {
+    if (!LAN) return;
     const lan = this.lan!;
     const { match, round } = lan.timeline.newest;
     this.mode = 'match';
     this.practice = null;
     this.round = round;
+    this.concluded = false;
     this.counted = 0;
     this.setup(match, false, lan.seat);
     this.enter('match');
     this.menu.kind = 'lan';
     this.menu.orange = lan.seat === 1;
     if (match.phase === 'over') this.showResults();
-    else if (lan.state === 'paused') this.showPause();
+    // This page may have been hidden while someone paused or left.
+    else if (lan.state !== 'playing') this.lanChanged();
   }
 
   private showResults(): void {
+    this.concluded = true;
     this.hud.show(false);
     this.menu.showResults(this.match, this.names, this.player);
     // Who wants a rematch may have been known before.
@@ -241,7 +250,7 @@ export class Game {
 
   private setup(match: MatchState, allBots: boolean, player = 0): void {
     const { lan } = this;
-    const people = !!lan && !allBots;
+    const people = LAN && !!lan && !allBots;
     this.match = match;
     this.player = player;
     const seats = match.cars.filter((c) => allBots || (!people && c.id !== player))
@@ -399,7 +408,7 @@ export class Game {
     const { frame, pose } = this.view(blend, dt);
     if (rate > 0) this.sound.update(this.scene(frame, pose, rate, elapsed));
     // The countdown after a pause is heard, while everything else stands still.
-    else if (this.counted) this.sound.update(this.scene(frame, pose, 1, 0));
+    else if (this.counted) this.sound.update({ ...this.scene(frame, pose, 1, 0), still: true });
     else this.sound.pause();
     const { clock, phase, overtime } = this.match;
     if (this.mode === 'match' && phase === 'play' && !overtime && clockTicks(this.clock, clock)) this.sound.tick();
@@ -441,6 +450,7 @@ export class Game {
 
   /** Follow a match that runs on the server. */
   private follow(elapsed: number): Moment {
+    if (!LAN) return this.simulate(elapsed);
     const lan = this.lan!;
     if (lan.timeline.newest.round !== this.round) this.begin();
     // Keys belong to a menu while one is open, and to another window while that is in front.
@@ -453,13 +463,15 @@ export class Game {
     this.time = next.time;
     // Someone else may have taken the seat of the other player.
     lan.looks.forEach((look, i) => this.world.setLook(i, look));
-    if (jumped) { this.world.clearEffects(); this.chase.snap(); }
+    if (jumped) { this.world.clearEffects(); this.chase.snap(); this.sound.cut(); this.hud.hideCall(); }
     const shown: AnyEvent[] = events.map((e) => e.event);
     if (count !== this.counted) {
       if (count) shown.push({ type: 'count', n: count });
       else if (now > 0) shown.push({ type: 'go' });
       this.counted = count;
     }
+    // The end itself may have been missed while the page was hidden.
+    if (match.phase === 'over' && speed === 0 && !this.concluded && !shown.some((e) => e.type === 'over')) this.showResults();
     // Behind the result the show goes on, though nothing more comes from the server.
     const rate = match.phase === 'over' ? 1 : lan.state === 'lost' ? 0 : speed;
     return { rate, dt: elapsed * rate, blend, events: shown };

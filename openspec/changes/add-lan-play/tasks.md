@@ -36,6 +36,6 @@ All work on this change happens on its own branch, `add-lan-play`, created from 
 ## 6. Checks
 
 - [x] 6.1 Compare matches against bots with version 1.6.0, and verify that end states with fixed seeds are the same and frame time has not grown
-- [ ] 6.2 Have a different model review the changes against the specs, check each finding, and fix the real ones
+- [x] 6.2 Have a different model review the changes against the specs, check each finding, and fix the real ones
 - [ ] 6.3 Run all unit tests, and all browser tests in Chrome, Firefox and WebKit
 - [ ] 6.4 Have two people play full matches on two computers, including a pause, a reload, a rematch and a stopped server

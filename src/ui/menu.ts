@@ -31,6 +31,8 @@ export interface MenuActions {
   focus(key: keyof Settings | undefined): void;
   /** Wait for the next key or button. */
   capture(capture: Capture): void;
+  /** Stop waiting for a control. */
+  release(): void;
   sound(name: 'menuMove' | 'menuChange' | 'menuPick' | 'menuBack'): void;
 }
 
@@ -86,8 +88,8 @@ const SIZE_TRAINING = 'Training always uses the Standard size.';
 /** Only for the mouse: a key pressed on it would also choose the row in focus. */
 const VERSION_LINK = `<a class="version" href="${NOTES_URL}" target="_blank" rel="noopener" tabindex="-1" title="What is new${COMMIT && ` (build ${COMMIT})`}">v${VERSION}</a>`;
 
-/** Milliseconds for which a new result screen ignores the confirm key. */
-const RESULT_GUARD = 600;
+/** Milliseconds for which a screen that comes up in the middle of play ignores the keys for confirming and going back. */
+const GUARD = 600;
 
 /** All full-screen menus. Works the same with mouse, keyboard and gamepad. */
 export class Menu {
@@ -96,7 +98,8 @@ export class Menu {
   private index = 0;
   private parent: Screen = 'main';
   private results = '';
-  private opened = 0;
+  /** Until this time, nothing can be confirmed or closed. */
+  private guarded = 0;
   /** The column of the controls table in focus. */
   private column: Device = 'keyboard';
   /** A control is being chosen, so nothing else in the menu reacts. */
@@ -168,12 +171,14 @@ export class Menu {
     row.go?.();
   }
 
-  open(screen: Screen): void {
+  /** `sudden` says that the player may still be driving, and did not ask for this screen. */
+  open(screen: Screen, sudden = screen === 'results' || screen === 'pack'): void {
+    this.release();
     if (screen === 'main' || screen === 'pause') this.parent = screen;
     this.screen = screen;
-    this.opened = performance.now();
+    this.guarded = sudden ? performance.now() + GUARD : 0;
     this.index = 0;
-    this.waiting = this.sure = false;
+    this.sure = false;
     this.column = this.device;
     const back: Row = { label: 'Back', go: () => this.open(this.parent) };
     this.rows = {
@@ -214,7 +219,7 @@ export class Menu {
           : { label: this.kind === 'training' ? 'Restart pack' : 'Restart match', go: () => this.on.restart() }]),
         { label: 'Settings', go: () => this.open('settings') },
         { label: 'Controls', go: () => this.open('controls') },
-        { label: this.kind === 'lan' ? 'Leave match' : 'Quit to menu', go: () => this.on.quit() },
+        { label: LAN && this.kind === 'lan' ? 'Leave match' : 'Quit to menu', go: () => this.on.quit() },
       ],
       settings: [
         { label: 'Arena', key: 'arena' as const },
@@ -262,11 +267,12 @@ export class Menu {
     } satisfies Record<LanState, [string, string, Row?]> as Record<LanState, [string, string, Row?]>)[state];
     this.news = `<h2>${heading}</h2>${text}`;
     this.help = help ? [help] : [];
-    this.open('lan');
+    this.open('lan', begun);
   }
 
   /** Say at the results who wants a rematch. */
   setRematch(note: string): void {
+    if (!LAN) return;
     this.rematch = note;
     if (this.screen !== 'results') return;
     this.rows[0].note = note;
@@ -274,7 +280,14 @@ export class Menu {
     this.mark();
   }
 
-  close(): void { this.screen = null; this.root.hidden = true; this.root.replaceChildren(); }
+  /** The screen goes away, perhaps because of the other player, while it waits for a new control. */
+  private release(): void {
+    if (!this.waiting) return;
+    this.waiting = false;
+    this.on.release();
+  }
+
+  close(): void { this.release(); this.screen = null; this.root.hidden = true; this.root.replaceChildren(); }
 
   showResults(m: MatchState, names: string[], player: number): void {
     const won = m.winner === m.cars[player].team;
@@ -303,7 +316,7 @@ export class Menu {
   private draw(): void {
     const heading = {
       main: '<h1><span>Afterburn</span> <em>Arena</em></h1>',
-      pause: `<h2>Paused</h2>${this.pausedBy && `<p class="by">${this.pausedBy} paused the match.</p>`}`, settings: '<h2>Settings</h2>',
+      pause: `<h2>Paused</h2>${LAN && this.pausedBy ? `<p class="by">${this.pausedBy} paused the match.</p>` : ''}`, settings: '<h2>Settings</h2>',
       controls: `<h2>Controls</h2><table class="keys"><thead><tr><th scope="col">Action</th><th scope="col">Keyboard</th><th scope="col">Gamepad</th></tr></thead><tbody>${
         ROWS.map((a, i) => `<tr data-row="${i}"><th scope="row">${ACTIONS[a].label}</th>${DEVICES.map((d) => `<td>${this.cell(a, d)}</td>`).join('')}</tr>`).join('')}</tbody></table>
         <p class="status" aria-live="polite"></p>`,
@@ -315,7 +328,7 @@ export class Menu {
     }[this.screen!];
     this.root.hidden = false;
     this.root.dataset.screen = this.screen!;
-    this.root.innerHTML = `<div class="panel">${heading}<div class="rows">${this.rows.map((r, i) => (r.action ? '' : this.row(r, i))).join('')}</div>${this.screen === 'settings' && this.parent === 'pause' ? `<p class="hint size">${this.kind === 'training' ? SIZE_TRAINING : this.orange ? SIZE_ORANGE : SIZE_LATER}</p>` : ''}
+    this.root.innerHTML = `<div class="panel">${heading}<div class="rows">${this.rows.map((r, i) => (r.action ? '' : this.row(r, i))).join('')}</div>${this.screen === 'settings' && this.parent === 'pause' ? `<p class="hint size">${this.kind === 'training' ? SIZE_TRAINING : LAN && this.orange ? SIZE_ORANGE : SIZE_LATER}</p>` : ''}
       <p class="hint"><span class="kb">Arrow keys to choose, Enter to select</span><span class="gp">Left stick to choose, A to select</span></p>
       <p class="hint sound"><span class="off">Sound is off. Press <span class="kb" data-name="mute" data-of="keyboard"></span><span class="gp" data-name="mute" data-of="gamepad"></span><span class="kb" data-play="keyboard"></span><span class="gp" data-play="gamepad"></span> to turn it on.</span><span class="wait">Press a key or click to turn on sound.</span></p>${this.screen === 'main' ? VERSION_LINK : ''}</div>`;
     this.name();
@@ -482,9 +495,8 @@ export class Menu {
     if (this.waiting) return true;
     // Holding a key moves through a menu, but must not choose anything.
     if (repeat && (k === 'confirm' || k === 'back')) return true;
-    // A result comes up in the middle of play, so a jump meant for the car must not close it.
-    const result = this.screen === 'results' || this.screen === 'pack';
-    if (result && k === 'confirm' && performance.now() - this.opened < RESULT_GUARD) return true;
+    // The keys for jumping and boosting may be the same, and a press meant for the car must not choose anything.
+    if ((k === 'confirm' || k === 'back') && performance.now() < this.guarded) return true;
     const row = this.rows[this.index];
     if (k === 'up') this.move(-1);
     if (k === 'down') this.move(1);

@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
@@ -87,6 +88,18 @@ it('only lets in pages that came from itself', async () => {
   expect(allowed({ headers: { origin: 'http://evil.example:4180', host: 'evil.example:4180' } })).toBe(false);
   expect(allowed({ headers: { origin: 'http://localhost:4180', host: 'localhost:4180' } })).toBe(true);
   expect(allowed({ headers: { origin: 'http://[fe80::1]:4180', host: '[fe80::1]:4180' } })).toBe(true);
+});
+
+it('goes on when a connection it refuses is gone already', async () => {
+  for (let i = 0; i < 20; i++) await new Promise<void>((done) => {
+    const socket = connect(host.port, '127.0.0.1', () => {
+      socket.write('GET /other HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n', () => { socket.resetAndDestroy(); });
+    });
+    socket.on('error', () => {});
+    socket.on('close', () => { done(); });
+  });
+  await new Promise((r) => { setTimeout(r, 100); });
+  expect((await fetch(`http://${address()}/`)).status).toBe(200);
 });
 
 it('serves the game, and uses another port when the usual one is taken', async () => {

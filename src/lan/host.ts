@@ -70,7 +70,12 @@ export async function startHost({ page, build, port = PORT, lag, seed, seconds, 
   const writers = new WeakMap<WebSocket, (text: string) => void>();
 
   files.httpServer.on('upgrade', (request: IncomingMessage, socket: Duplex, head: Buffer) => {
-    if (request.url !== PATH || !allowed(request)) { socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return; }
+    if (request.url !== PATH || !allowed(request)) {
+      // Whoever is refused may be gone already, which must not end the server.
+      socket.on('error', () => {});
+      socket.end('HTTP/1.1 403 Forbidden\r\n\r\n', () => socket.destroy());
+      return;
+    }
     sockets.handleUpgrade(request, socket, head, (ws) => connect(ws));
   });
 
@@ -81,7 +86,7 @@ export async function startHost({ page, build, port = PORT, lag, seed, seconds, 
     const say = (message: ToPage) => write(JSON.stringify(message));
     writers.set(ws, write);
     missed.set(ws, 0);
-    ws.on('pong', () => { missed.set(ws, 0); trips.push(performance.now() - pinged); });
+    ws.on('pong', () => { if (missed.get(ws)) trips.push(performance.now() - pinged); missed.set(ws, 0); });
     // A damaged or oversized frame ends the connection, which is all there is to do about it.
     ws.on('error', () => {});
     ws.on('close', () => {
