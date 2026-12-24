@@ -31,7 +31,7 @@ All work on this change happens on its own branch, `add-lan-play`, created from 
 
 ## 5. Documentation and version
 
-- [ ] 5.1 Describe hosting, joining, the firewall and gamepads in the README, correct the README and AGENTS.md where they say that there is no server, add `src/lan` to the table of folders, write the changelog entry and set version 1.7.0, and verify that `pnpm test` passes and that the described commands work from a fresh copy of the project
+- [x] 5.1 Describe hosting, joining, the firewall and gamepads in the README, correct the README and AGENTS.md where they say that there is no server, add `src/lan` to the table of folders, write the changelog entry and set version 1.7.0, and verify that `pnpm test` passes and that the described commands work from a fresh copy of the project
 
 ## 6. Checks
 
